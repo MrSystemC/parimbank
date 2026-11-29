@@ -190,3 +190,29 @@ export async function performTelegramBridge(request:Request) {
   if(!previous&&intent.expires_at<=now())throw new AppError('Подтверждение истекло. Выберите розыгрыш заново.',409);
   return {state:await performParticipantActionForTelegram(link.user_id,link.id,{kind:'buy',eventId:intent.event_id,quantity:intent.quantity,requestId,intentId:intent.id})};
 }
+
+const TELEGRAM_IMAGE_TYPES:Record<string,string>={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+const TELEGRAM_IMAGE_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Private image proxy for the authenticated Telegram Mini App. */
+export async function readTelegramPrizeImage(request:Request):Promise<Response> {
+  await authenticateBridge(request);
+  const url=new URL(request.url),id=telegramId(url.searchParams.get('telegramId')),imageId=string(url.searchParams.get('imageId'),'Изображение',64);
+  if(!TELEGRAM_IMAGE_ID.test(imageId))throw new AppError('Изображение не найдено.',404);
+  const db=env.DB;if(!db)throw new AppError('Хранилище ещё не подключено.',503);
+  const link=await activeLink(db,id);
+  if(!link)throw new AppError('Сначала подключите Telegram к аккаунту на сайте.',403);
+  const record=await db.prepare('SELECT id,content_type,size,image_data FROM prize_images WHERE id=? AND EXISTS (SELECT 1 FROM events WHERE events.image_id=prize_images.id)').bind(imageId).first<Row>();
+  const extension=record&&TELEGRAM_IMAGE_TYPES[String(record.content_type)];
+  const raw=record?.image_data;
+  const bytes=raw instanceof ArrayBuffer?new Uint8Array(raw):raw instanceof Uint8Array?raw:null;
+  if(!record||!extension||!bytes||bytes.byteLength!==Number(record.size)||bytes.byteLength>1_500_000)throw new AppError('Изображение не найдено.',404);
+  return new Response(bytes,{headers:{
+    'Content-Type':String(record.content_type),
+    'Content-Length':String(bytes.byteLength),
+    'X-Content-Type-Options':'nosniff',
+    'Content-Disposition':`inline; filename="prize-${imageId}.${extension}"`,
+    'Cache-Control':'private, max-age=120',
+    'Cross-Origin-Resource-Policy':'same-origin',
+  }});
+}
