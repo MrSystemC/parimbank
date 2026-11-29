@@ -1,0 +1,21 @@
+name: Hosted runner diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostics/hosted-runner-check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner allocation
+        run: |
+          echo "RUNNER_ALLOCATED"
+          uname -a
+          node --version
