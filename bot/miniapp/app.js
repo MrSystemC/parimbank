@@ -51,7 +51,7 @@
     return '<header class="topbar">'+brand()+'<div class="top-actions"><button class="pill-icon" data-action="notifications" aria-label="Уведомления">'+icons.bell+(unread ? '<span class="count-dot">'+Math.min(unread,99)+'</span>' : '')+'</button><div class="avatar" style="width:38px;height:38px;font-size:13px">'+esc((state.data.user.name || 'У').trim().slice(0,1).toUpperCase())+'</div></div></header>';
   }
   function tabs() {
-    const items=[['home','Главная',icons.home],['drops','Дропы',icons.drops],['tickets','Билеты',icons.ticket],['balance','Баланс',icons.wallet],['profile','Профиль',icons.user]];
+    const items=[['home','Главная',icons.home],['drops','Дропы',icons.drops],['tickets','Билеты',icons.ticket],['results','Итоги',icons.trophy],['balance','Баланс',icons.wallet]];
     return '<nav class="tabbar" aria-label="Основная навигация">'+items.map(([id,label,icon])=>'<button class="tab '+(state.page===id?'active':'')+'" data-page="'+id+'">'+icon+'<span>'+label+'</span></button>').join('')+'</nav>';
   }
   function art(event, extra='') {
@@ -172,7 +172,7 @@
     const eventCard=event.target.closest('[data-event]');
     if(eventCard){openEvent(eventCard.dataset.event);return;}
     const amount=event.target.closest('[data-amount]');
-    if(amount){state.coinAmount=Number(amount.dataset.amount);render();return;}
+    if(amount){state.coinAmount=Number(amount.dataset.amount);document.querySelectorAll('[data-amount]').forEach(node=>node.classList.toggle('selected',Number(node.dataset.amount)===state.coinAmount));return;}
     const button=event.target.closest('[data-action]');
     if(button){action(button.dataset.action,button.closest('.modal-backdrop'));return;}
   });
