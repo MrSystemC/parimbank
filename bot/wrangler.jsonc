@@ -3,10 +3,21 @@
   "name": "parimbank-telegram-webhook",
   "main": "worker.mjs",
   "compatibility_date": "2026-05-15",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
   "vars": {
     "TELEGRAM_BOT_USERNAME": "parimbank_bot",
     "SITE_URL": "https://krug-events.zverm3ashinaimed512.chatgpt.site"
+  },
+  "assets": {
+    "directory": "./miniapp",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/webhook",
+      "/health"
+    ]
   }
 }
