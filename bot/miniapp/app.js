@@ -48,7 +48,7 @@
   }
   function header() {
     const unread = (state.data.notifications || []).filter(item => !item.read).length;
-    return '<header class="topbar">'+brand()+'<div class="top-actions"><button class="pill-icon" data-action="notifications" aria-label="Уведомления">'+icons.bell+(unread ? '<span class="count-dot">'+Math.min(unread,99)+'</span>' : '')+'</button><div class="avatar" style="width:38px;height:38px;font-size:13px">'+esc((state.data.user.name || 'У').trim().slice(0,1).toUpperCase())+'</div></div></header>';
+    return '<header class="topbar">'+brand()+'<div class="top-actions"><button class="pill-icon" data-action="notifications" aria-label="Уведомления">'+icons.bell+(unread ? '<span class="count-dot">'+Math.min(unread,99)+'</span>' : '')+'</button><button class="avatar" data-page="profile" aria-label="Профиль" style="width:38px;height:38px;font-size:13px">'+esc((state.data.user.name || 'У').trim().slice(0,1).toUpperCase())+'</button></div></header>';
   }
   function tabs() {
     const items=[['home','Главная',icons.home],['drops','Дропы',icons.drops],['tickets','Билеты',icons.ticket],['results','Итоги',icons.trophy],['balance','Баланс',icons.wallet]];
