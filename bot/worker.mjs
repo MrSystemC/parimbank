@@ -170,7 +170,7 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
             if (!status.linked) return json({ linked: false, linkUrl: config.siteOrigin + '/telegram' });
             const token = await issueMiniAppSession(telegramId, environment, now());
             const state = await clients.bridge(telegramId, 'state', {}, signal);
-            return json({ linked: true, token, expiresIn: MINIAPP_SESSION_TTL, state });
+            return json({ linked: true, token, expiresIn: MINIAPP_SESSION_TTL, siteUrl: config.siteOrigin, state });
           }
           const telegramId = await verifyMiniAppSession(request, environment, now());
           const status = await clients.bridge(telegramId, 'status', {}, signal);
@@ -214,7 +214,7 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
         const update = await readUpdate(request, controller.signal), clients = createClients(config, fetchImpl);
         // Identity failures are configuration errors, not chat-delivery errors.
         const botUsername = await verifyIdentity(config, clients, controller.signal);
-        try { await makeHandler({ clients, siteOrigin: config.siteOrigin, botUsername }).handle(update, controller.signal); }
+        try { await makeHandler({ clients, siteOrigin: config.siteOrigin, botUsername, miniAppUrl: new URL(request.url).origin }).handle(update, controller.signal); }
         catch (error) {
           if (!(error instanceof ServiceError) || error.service !== 'telegram' || ![400, 403].includes(error.status)) throw error;
           logger.warn('Telegram could not receive this chat response; update acknowledged.');
