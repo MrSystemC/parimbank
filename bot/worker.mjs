@@ -51,7 +51,6 @@ async function readUpdate(request, signal) {
 const MINIAPP_SESSION_TTL = 30 * 60;
 const MINIAPP_INITDATA_MAX_AGE = 24 * 60 * 60;
 const MINIAPP_BODY_LIMIT = 16 * 1024;
-const toHex = bytes => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 const toBase64Url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 const fromBase64Url = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4)), char => char.charCodeAt(0));
 function equalBytes(left, right) {
@@ -69,7 +68,7 @@ export async function validateMiniAppInitData(initData, botToken, nowSeconds = M
   if (entries.length < 3 || entries.length > 32 || new Set(entries.map(([key]) => key)).size !== entries.length) throw new HttpError(401);
   const suppliedHash = params.get('hash');
   if (!suppliedHash || !/^[a-f0-9]{64}$/i.test(suppliedHash)) throw new HttpError(401);
-  const checkString = entries.filter(([key]) => key !== 'hash').sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => key + '=' + value).join('\n');
+  const checkString = entries.filter(([key]) => key !== 'hash').sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, value]) => key + '=' + value).join('\n');
   const secretKey = await hmac(encoder.encode('WebAppData'), encoder.encode(botToken));
   const calculated = await hmac(secretKey, encoder.encode(checkString));
   const received = Uint8Array.from(suppliedHash.match(/.{2}/g), value => parseInt(value, 16));
@@ -97,10 +96,13 @@ async function verifyMiniAppSession(request, environment, nowMs = Date.now()) {
   if (!token || token.length > 2048) throw new HttpError(401);
   const parts = token.split('.');
   if (parts.length !== 2 || !/^[A-Za-z0-9_-]+$/.test(parts[0]) || !/^[A-Za-z0-9_-]+$/.test(parts[1])) throw new HttpError(401);
-  const expected = await hmac(miniAppSessionSecret(environment), encoder.encode(parts[0]));
-  let payload;
-  try { payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0]))); } catch { throw new HttpError(401); }
-  if (!equalBytes(expected, fromBase64Url(parts[1])) || payload?.aud !== 'parimbank-miniapp' || typeof payload.sub !== 'string' || !/^[1-9][0-9]{0,15}$/.test(payload.sub) || !Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(nowMs / 1000) || typeof payload.nonce !== 'string') throw new HttpError(401);
+  let expected, signature, payload;
+  try {
+    expected = await hmac(miniAppSessionSecret(environment), encoder.encode(parts[0]));
+    signature = fromBase64Url(parts[1]);
+    payload = JSON.parse(new TextDecoder().decode(fromBase64Url(parts[0])));
+  } catch { throw new HttpError(401); }
+  if (!equalBytes(expected, signature) || payload?.aud !== 'parimbank-miniapp' || typeof payload.sub !== 'string' || !/^[1-9][0-9]{0,15}$/.test(payload.sub) || !Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(nowMs / 1000) || typeof payload.nonce !== 'string') throw new HttpError(401);
   return payload.sub;
 }
 async function readMiniAppBody(request) {
