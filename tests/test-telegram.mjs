@@ -32,11 +32,11 @@ const service=await load((await readFile(new URL('../lib/event-service.ts',impor
  .replaceAll('import.meta.env.DEV','false'));
 assert.equal(typeof service.getParticipantStateForTelegram,'function','Participant service adapter must exist');
 assert.equal(typeof service.performParticipantActionForTelegram,'function','Participant action adapter must exist');
-assert.equal(typeof telegram?.readTelegramPrizeImage,'function','Authenticated Telegram image proxy must exist');
 globalThis.__telegramTest.service=service;
 const telegram=await load((await readFile(new URL('../lib/telegram-service.ts',import.meta.url),'utf8'))
  .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__telegramTest.env;')
  .replace("import { AppError, getAuthenticatedContext, getParticipantStateForTelegram, performParticipantActionForTelegram } from './event-service';",'const {AppError,getAuthenticatedContext,getParticipantStateForTelegram,performParticipantActionForTelegram}=globalThis.__telegramTest.service;'));
+assert.equal(typeof telegram.readTelegramPrizeImage,'function','Authenticated Telegram image proxy must exist');
 const site=body=>telegram.performTelegramLinkAction(new Request('https://site.test/api/telegram/link',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://site.test'},body:JSON.stringify(body)}));
 let prepareSequence=0;
 const bridge=(body,secret=runtime.TELEGRAM_BRIDGE_SECRET)=>telegram.performTelegramBridge(new Request('https://site.test/api/telegram/bridge',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${secret}`},body:JSON.stringify({chatType:'private',...(body.kind==='prepareBuy'?{requestId:`tg_prepare_${++prepareSequence}`}:{ }),...body})}));
