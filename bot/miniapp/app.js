@@ -144,7 +144,7 @@
     } else if (state.modal==='coins') {
       html='<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><h2>Запросить монеты</h2><p>Бесплатные игровые монеты</p></div><button class="close-btn" data-action="close">×</button></div><p class="detail-copy">Выбери сумму и напиши коротко, зачем тебе нужны игровые монеты. Решение принимает администрация.</p><div class="preset-row">'+[500,1000,2000].map(amount=>'<button class="preset '+(state.coinAmount===amount?'selected':'')+'" data-amount="'+amount+'">'+num(amount)+'</button>').join('')+'</div><label class="field-label" for="coin-message">Комментарий</label><textarea class="textarea" id="coin-message" maxlength="1000" placeholder="Например: хочу участвовать в новом дропе"></textarea><p class="fineprint">Сумма запроса: от 1 до 100 000 игровых монет. Монеты появятся на балансе только после одобрения.</p><button class="primary-btn full" style="margin-top:15px" data-action="send-coins" '+(state.busy?'disabled':'')+'>Отправить запрос '+icons.arrow+'</button></section></div>';
     }
-    if (html) { root.insertAdjacentHTML('beforeend',html); loadImages(); }
+    if (html) root.insertAdjacentHTML('beforeend',html);
   }
   function openEvent(id) {
     const event=(state.data.events || []).find(item=>String(item.id)===String(id));
