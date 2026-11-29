@@ -21,9 +21,39 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm run install:ci
-      - run: npm run check
-      - run: npm run build
+      - run: npm run check 2>&1 | tee root-check.log
+      - run: npm run build 2>&1 | tee root-build.log
       - name: Apply local schema twice to verify repeatability
         run: |
           npm run db:migrate:local -- --persist-to .wrangler/ci-state
           npm run db:migrate:local -- --persist-to .wrangler/ci-state
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: root-ci-diagnostics
+          path: root-*.log
+          if-no-files-found: ignore
+
+  check-telegram-miniapp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: bot/package-lock.json
+      - run: npm ci
+      - run: npm test 2>&1 | tee miniapp-test.log
+      - run: npm run test:runtime 2>&1 | tee miniapp-runtime.log
+      - run: npm run build 2>&1 | tee miniapp-build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: miniapp-ci-diagnostics
+          path: bot/miniapp-*.log
+          if-no-files-found: ignore

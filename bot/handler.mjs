@@ -12,13 +12,14 @@ const date = value => { const time = new Date(value); return Number.isFinite(tim
 export const eventRef = id => createHash('sha256').update(String(id)).digest('base64url').slice(0, 22);
 export function button(text, data) { if (Buffer.byteLength(data) > 64) throw new Error('Callback data exceeds Telegram limit.'); return { text: clip(text, 64), callback_data: data }; }
 const keyboard = rows => ({ inline_keyboard: rows });
-const menu = () => keyboard([[button('Баланс', 'balance'), button('Мои билеты', 'tickets:0')], [button('Розыгрыши', 'events:0'), button('Результаты', 'results:0')], [button('Запросить монеты', 'coins'), button('Уведомления', 'notifications:0')]]);
+const menu = miniAppUrl => keyboard([...(miniAppUrl ? [[{ text: 'Открыть кабинет', web_app: { url: miniAppUrl } }]] : []), [button('Баланс', 'balance'), button('Мои билеты', 'tickets:0')], [button('Розыгрыши', 'events:0'), button('Результаты', 'results:0')], [button('Запросить монеты', 'coins'), button('Уведомления', 'notifications:0')]]);
 const statusText = { active: 'Набор открыт', scheduled: 'Скоро начнётся', paused: 'Приостановлен', completed: 'Завершён', cancelled: 'Отменён' };
 
-export function createHandler({ clients, siteOrigin, botUsername = '', nonce = () => randomBytes(8).toString('base64url') }) {
+export function createHandler({ clients, siteOrigin, botUsername = '', miniAppUrl = '', nonce = () => randomBytes(8).toString('base64url') }) {
   const linkUrl = `${siteOrigin}/telegram`;
+  const mainMenu = () => menu(miniAppUrl);
   const siteKeyboard = () => keyboard([[{ text: 'Открыть привязку на сайте', url: linkUrl }], [button('Проверить привязку', 'cabinet')]]);
-  const send = (id, text, markup = menu(), signal) => clients.telegram('sendMessage', { chat_id: id, text: clip(text, 3900), reply_markup: markup, link_preview_options: { is_disabled: true } }, signal);
+  const send = (id, text, markup = mainMenu(), signal) => clients.telegram('sendMessage', { chat_id: id, text: clip(text, 3900), reply_markup: markup, link_preview_options: { is_disabled: true } }, signal);
   const linkInstructions = (id, pending, signal) => send(id, pending ? 'Telegram уже предъявлен сайту. Откройте страницу привязки под своим аккаунтом и подтвердите, что указан именно ваш Telegram. Затем нажмите «Проверить привязку».' : 'Свяжите свой аккаунт, чтобы видеть общий с сайтом баланс, билеты и розыгрыши. Откройте страницу привязки на сайте, получите одноразовую ссылку и вернитесь сюда. Код и ссылку никому не пересылайте.', siteKeyboard(), signal);
   async function linkedState(id, signal) {
     const status = await clients.bridge(id, 'status', {}, signal);
@@ -32,11 +33,11 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
   function availableEvents(state) { return state.events.filter(event => !event.archived && ['active', 'scheduled', 'paused'].includes(event.status)); }
   async function cabinet(id, state, signal) {
     const tickets = state.events.reduce((sum, event) => sum + (Array.isArray(event.myTickets) ? event.myTickets.length : 0), 0);
-    await send(id, `Пар'ИМБА'нк · личный кабинет\n\n${clip(state.user.name, 90)}\nБаланс: ${number(state.user.balance)} игровых монет\nБилетов: ${number(tickets)}\nОткрытых розыгрышей: ${number(availableEvents(state).filter(event => event.status === 'active').length)}\nЗапросов монет на рассмотрении: ${state.requests.filter(request => request.status === 'pending').length}\n${state.user.status === 'blocked' ? '\nАккаунт заблокирован. Новое участие и запросы монет недоступны.\n' : ''}${state.settings?.announcement ? '\nОбъявление: ' + clip(state.settings.announcement, 500) + '\n' : ''}\nВсе данные общие с сайтом.`, menu(), signal);
+    await send(id, `Пар'ИМБА'нк · личный кабинет\n\n${clip(state.user.name, 90)}\nБаланс: ${number(state.user.balance)} игровых монет\nБилетов: ${number(tickets)}\nОткрытых розыгрышей: ${number(availableEvents(state).filter(event => event.status === 'active').length)}\nЗапросов монет на рассмотрении: ${state.requests.filter(request => request.status === 'pending').length}\n${state.user.status === 'blocked' ? '\nАккаунт заблокирован. Новое участие и запросы монет недоступны.\n' : ''}${state.settings?.announcement ? '\nОбъявление: ' + clip(state.settings.announcement, 500) + '\n' : ''}\nВсе данные общие с сайтом.`, mainMenu(), signal);
   }
   async function balance(id, state, signal) {
     const rows = state.transactions.slice(0, 6).map(item => `${Number(item.amount) > 0 ? '+' : ''}${number(item.amount)} · ${clip(item.label, 180)}\n${date(item.createdAt)}`);
-    await send(id, `Баланс: ${number(state.user.balance)} игровых монет\n\n${rows.length ? 'Последние операции:\n' + rows.join('\n\n') : 'Операций пока нет.'}\n\nМонеты выдаются бесплатно. Покупка, вывод и передача монет не предусмотрены. Время — Екатеринбург.`, menu(), signal);
+    await send(id, `Баланс: ${number(state.user.balance)} игровых монет\n\n${rows.length ? 'Последние операции:\n' + rows.join('\n\n') : 'Операций пока нет.'}\n\nМонеты выдаются бесплатно. Покупка, вывод и передача монет не предусмотрены. Время — Екатеринбург.`, mainMenu(), signal);
   }
   async function list(id, state, name, requested, signal) {
     let items, size, heading, format;
@@ -56,7 +57,7 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
   }
   async function eventDetails(id, state, ref, signal) {
     const event = state.events.find(item => eventRef(item.id) === ref);
-    if (!event) { await send(id, 'Розыгрыш недоступен. Обновите список.', menu(), signal); return; }
+    if (!event) { await send(id, 'Розыгрыш недоступен. Обновите список.', mainMenu(), signal); return; }
     const canBuy = !event.archived && event.status === 'active' && state.user.status === 'active' && state.settings?.participationEnabled !== false;
     const remaining = Math.max(0, Number(event.totalTickets) - Number(event.soldTickets));
     const quantities = canBuy ? Array.from({ length: Math.min(20, remaining) }, (_, index) => index + 1) : [];
@@ -87,7 +88,7 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
     match = /^quantity:([A-Za-z0-9_-]{22}):(\d{1,2})$/.exec(data);
     if (match) {
       const event = state.events.find(item => eventRef(item.id) === match[1]), quantity = Number(match[2]);
-      if (!event || quantity < 1 || quantity > 20) { await send(id, 'Выберите розыгрыш и количество заново.', menu(), signal); return; }
+      if (!event || quantity < 1 || quantity > 20) { await send(id, 'Выберите розыгрыш и количество заново.', mainMenu(), signal); return; }
       const requestId = 'tg-prepare-' + createHash('sha256').update(query.id).digest('base64url').slice(0, 32);
       const intent = await clients.bridge(id, 'prepareBuy', { eventId: event.id, quantity, requestId }, signal);
       if (!/^[A-Za-z0-9_-]{1,48}$/.test(intent.intentId) || !Number.isSafeInteger(intent.totalCost) || intent.totalCost < 1 || !Number.isSafeInteger(intent.quantity) || intent.quantity < 1 || intent.quantity > 20) throw new ServiceError('site', 502);
@@ -105,17 +106,17 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
       if (match[1] === 'coinsAmount') return send(id, `Отправить администрации запрос на ${number(amount)} бесплатных игровых монет?`, keyboard([[button('Подтвердить запрос', `coinsConfirm:${amount}:${match[3]}`)], [button('Отмена', 'cabinet')]]), signal);
       const result = await clients.bridge(id, 'requestCoins', { amount, message: 'Запрос бесплатных игровых монет через Telegram.', requestId: `tg-coins-${match[3]}-${amount}` }, signal);
       if (!result.state?.user) throw new ServiceError('site', 502);
-      return send(id, 'Запрос передан администрации. Монеты появятся после одобрения. Повторное нажатие этого подтверждения не создаёт второй запрос.', menu(), signal);
+      return send(id, 'Запрос передан администрации. Монеты появятся после одобрения. Повторное нажатие этого подтверждения не создаёт второй запрос.', mainMenu(), signal);
     }
-    await send(id, 'Кнопка устарела или недоступна. Откройте кабинет заново.', menu(), signal);
+    await send(id, 'Кнопка устарела или недоступна. Откройте кабинет заново.', mainMenu(), signal);
   }
   async function message(id, update, signal) {
     const text = typeof update.message.text === 'string' ? update.message.text.trim() : '';
     const parsed = /^\/([a-z]+)(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/i.exec(text);
-    if (!parsed) return send(id, 'Используйте меню кабинета или /help.', menu(), signal);
+    if (!parsed) return send(id, 'Используйте меню кабинета или /help.', mainMenu(), signal);
     const command = parsed[1].toLowerCase(), payload = (parsed[3] || '').trim();
     if (parsed[2] && botUsername && parsed[2].toLowerCase() !== botUsername.toLowerCase()) return;
-    if (command === 'help') return send(id, `Пар'ИМБА'нк\n\n/cabinet — кабинет\n/balance — общий баланс и операции\n/tickets — все ваши билеты\n/events — каталог и получение билетов\n/results — завершённые розыгрыши\n/coins — запрос бесплатных монет\n/coins 1000 Причина — запрос своей суммы\n/notifications — уведомления\n/unlink — управление привязкой на сайте\n\nБот работает только в личном чате. Внутри бота нет административных действий. Передача приза организуется через сообщения на сайте.`, menu(), signal);
+    if (command === 'help') return send(id, `Пар'ИМБА'нк\n\n/cabinet — кабинет\n/balance — общий баланс и операции\n/tickets — все ваши билеты\n/events — каталог и получение билетов\n/results — завершённые розыгрыши\n/coins — запрос бесплатных монет\n/coins 1000 Причина — запрос своей суммы\n/notifications — уведомления\n/unlink — управление привязкой на сайте\n\nБот работает только в личном чате. Внутри бота нет административных действий. Передача приза организуется через сообщения на сайте.`, mainMenu(), signal);
     if (command === 'unlink') return send(id, 'Привязкой управляет владелец аккаунта на сайте. Откройте страницу Telegram и подтвердите отключение. До подтверждения текущая привязка сохраняется.', siteKeyboard(), signal);
     if (command === 'link' || (command === 'start' && payload)) {
       if (!/^[A-Za-z0-9_-]{16,64}$/.test(payload)) return send(id, 'Одноразовый код некорректен. Получите новую ссылку на сайте.', siteKeyboard(), signal);
@@ -130,11 +131,11 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
     if (command === 'coins') {
       if (!payload) return coinMenu(id, signal);
       const request = /^(\d{1,6})\s+([\s\S]{3,1000})$/.exec(payload), amount = request ? Number(request[1]) : 0;
-      if (!request || amount < 1 || amount > 100000) return send(id, 'Укажите сумму от 1 до 100 000 и сообщение от 3 до 1 000 символов.\nНапример: /coins 1000 Хочу участвовать в розыгрыше', menu(), signal);
+      if (!request || amount < 1 || amount > 100000) return send(id, 'Укажите сумму от 1 до 100 000 и сообщение от 3 до 1 000 символов.\nНапример: /coins 1000 Хочу участвовать в розыгрыше', mainMenu(), signal);
       await clients.bridge(id, 'requestCoins', { amount, message: request[2].trim(), requestId: `tg-coins-update-${update.update_id}` }, signal);
-      return send(id, 'Запрос монет передан администрации. Решение появится в уведомлениях.', menu(), signal);
+      return send(id, 'Запрос монет передан администрации. Решение появится в уведомлениях.', mainMenu(), signal);
     }
-    await send(id, 'Неизвестная команда. Откройте /help или воспользуйтесь меню.', menu(), signal);
+    await send(id, 'Неизвестная команда. Откройте /help или воспользуйтесь меню.', mainMenu(), signal);
   }
   return {
     async handle(update, signal) {
@@ -148,7 +149,7 @@ export function createHandler({ clients, siteOrigin, botUsername = '', nonce = (
       try { if (query) await callback(id, query, signal); else await message(id, update, signal); }
       catch (error) {
         if (!(error instanceof ServiceError) || error.transient || error.fatal || error.service === 'telegram') throw error;
-        await send(id, error.userMessage || 'Действие сейчас недоступно. Обновите кабинет или проверьте привязку на сайте.', menu(), signal);
+        await send(id, error.userMessage || 'Действие сейчас недоступно. Обновите кабинет или проверьте привязку на сайте.', mainMenu(), signal);
       }
     },
   };

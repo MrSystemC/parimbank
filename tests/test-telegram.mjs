@@ -36,6 +36,7 @@ globalThis.__telegramTest.service=service;
 const telegram=await load((await readFile(new URL('../lib/telegram-service.ts',import.meta.url),'utf8'))
  .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__telegramTest.env;')
  .replace("import { AppError, getAuthenticatedContext, getParticipantStateForTelegram, performParticipantActionForTelegram } from './event-service';",'const {AppError,getAuthenticatedContext,getParticipantStateForTelegram,performParticipantActionForTelegram}=globalThis.__telegramTest.service;'));
+assert.equal(typeof telegram.readTelegramPrizeImage,'function','Authenticated Telegram image proxy must exist');
 const site=body=>telegram.performTelegramLinkAction(new Request('https://site.test/api/telegram/link',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://site.test'},body:JSON.stringify(body)}));
 let prepareSequence=0;
 const bridge=(body,secret=runtime.TELEGRAM_BRIDGE_SECRET)=>telegram.performTelegramBridge(new Request('https://site.test/api/telegram/bridge',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${secret}`},body:JSON.stringify({chatType:'private',...(body.kind==='prepareBuy'?{requestId:`tg_prepare_${++prepareSequence}`}:{ }),...body})}));
@@ -92,6 +93,13 @@ try {
  clock=originalNow();
  database.prepare("UPDATE users SET balance=1000 WHERE id='alice'").run();
  database.prepare("INSERT INTO events(id,title,subtitle,region,city,category,image_key,total_tickets,sold_tickets,ticket_price,status,starts_at,created_at,is_demo,prize_type,prize_name) VALUES('telegram-event','Telegram prize','Description','Пермский край','Пермь','Электроника','',10,0,100,'active',0,?,0,'Товар','Headphones')").run(clock);
+ const imageId='11111111-1111-4111-8111-111111111111';
+ database.prepare('INSERT INTO prize_images(id,storage_key,content_type,size,created_by,created_at,image_data) VALUES(?,?,?,?,?,?,?)').run(imageId,'d1:'+imageId,'image/png',4,'owner',clock,Buffer.from([137,80,78,71]));
+ database.prepare("UPDATE events SET image_id=? WHERE id='telegram-event'").run(imageId);
+ const imageResponse=await telegram.readTelegramPrizeImage(new Request('https://site.test/api/telegram/image?telegramId='+aliceTelegram+'&imageId='+imageId,{headers:{Authorization:'Bearer '+runtime.TELEGRAM_BRIDGE_SECRET}}));
+ assert.equal(imageResponse.status,200);assert.equal(imageResponse.headers.get('Content-Type'),'image/png');assert.equal((await imageResponse.arrayBuffer()).byteLength,4);
+ await rejects(()=>telegram.readTelegramPrizeImage(new Request('https://site.test/api/telegram/image?telegramId='+aliceTelegram+'&imageId='+imageId,{headers:{Authorization:'Bearer invalid'}})),401);
+
  let response=await bridge({kind:'state',telegramId:aliceTelegram});
  assert.equal(response.user.balance,1000);assert(!('state' in response),'state action returns the direct participant DTO');assert(!('adminUsers' in response));assert(!('auditLog' in response));
  const prepareBody={kind:'prepareBuy',telegramId:aliceTelegram,eventId:'telegram-event',quantity:2,requestId:'tg_prepare_callback_0001'};
