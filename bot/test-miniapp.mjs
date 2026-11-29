@@ -27,6 +27,11 @@ const fetchImpl=async(url,init={})=>{
     assert.equal(method,'getMe');
     return Response.json({ok:true,result:{is_bot:true,username:'Parimbank_Bot'}});
   }
+  if(target.startsWith('https://site.example/api/telegram/image?')) {
+    assert.equal(init.headers['OAI-Sites-Authorization'],'Bearer '+env.SITES_SERVICE_TOKEN);
+    assert.equal(init.headers.Authorization,'Bearer '+env.TELEGRAM_BRIDGE_SECRET);
+    return new Response(new Uint8Array([137,80,78,71]),{headers:{'Content-Type':'image/png','Content-Length':'4'}});
+  }
   assert.equal(target,'https://site.example/api/telegram/bridge');
   const body=JSON.parse(init.body);calls.push(body);
   if(body.kind==='status')return Response.json({linked:true});
@@ -46,6 +51,8 @@ assert(!JSON.stringify(session).includes(secret));assert(!JSON.stringify(session
 const auth={Authorization:'Bearer '+session.token,Origin:'https://miniapp.example','Content-Type':'application/json'};
 const stateResponse=await worker.fetch(request('/api/miniapp/state',{headers:auth}),env,{});
 assert.equal(stateResponse.status,200);assert.equal((await stateResponse.json()).state.user.id,'site-user-1');
+const image=await worker.fetch(request('/api/miniapp/image/11111111-1111-4111-8111-111111111111',{headers:auth}),env,{});
+assert.equal(image.status,200);assert.equal(image.headers.get('Content-Type'),'image/png');assert.equal((await image.arrayBuffer()).byteLength,4);
 const prepare=await worker.fetch(request('/api/miniapp/prepare-buy',{method:'POST',headers:auth,body:JSON.stringify({eventId:'event-1',quantity:2,requestId:'miniapp-prepare-0001'})}),env,{});
 assert.equal(prepare.status,200);assert.equal((await prepare.json()).totalCost,20);
 const confirm=await worker.fetch(request('/api/miniapp/confirm-buy',{method:'POST',headers:auth,body:JSON.stringify({intentId:'11111111-1111-4111-8111-111111111111'})}),env,{});
