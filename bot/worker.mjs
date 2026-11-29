@@ -175,6 +175,43 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
           const telegramId = await verifyMiniAppSession(request, environment, now());
           const status = await clients.bridge(telegramId, 'status', {}, signal);
           if (!status.linked) return json({ error: 'Связь с аккаунтом сайта истекла. Подключите Telegram заново.' }, 403);
+          const imageMatch = /^\/api\/miniapp\/image\/([0-9a-f-]{36})$/i.exec(url.pathname);
+          if (imageMatch && request.method === 'GET') {
+            const imageUrl = new URL('/api/telegram/image', config.siteOrigin);
+            imageUrl.searchParams.set('telegramId', telegramId);
+            imageUrl.searchParams.set('imageId', imageMatch[1]);
+            const imageResponse = await fetchImpl(imageUrl, {
+              method: 'GET', redirect: 'manual',
+              headers: {
+                'OAI-Sites-Authorization': 'Bearer ' + config.serviceToken,
+                Authorization: 'Bearer ' + config.bridgeSecret,
+              },
+              signal,
+            });
+            if (imageResponse.status >= 300 && imageResponse.status < 400) {
+              void imageResponse.body?.cancel().catch(() => {});
+              return json({ error: 'Изображение временно недоступно.' }, 502);
+            }
+            if (!imageResponse.ok) {
+              void imageResponse.body?.cancel().catch(() => {});
+              return json({ error: imageResponse.status === 404 ? 'Изображение не найдено.' : 'Не удалось загрузить изображение.' }, imageResponse.status === 404 ? 404 : 502);
+            }
+            const contentType = imageResponse.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+            const declaredLength = Number(imageResponse.headers.get('Content-Length') || 0);
+            if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType) || declaredLength > 1_500_000) {
+              void imageResponse.body?.cancel().catch(() => {});
+              return json({ error: 'Недопустимый формат изображения.' }, 502);
+            }
+            const bytes = await imageResponse.arrayBuffer();
+            if (bytes.byteLength < 1 || bytes.byteLength > 1_500_000) return json({ error: 'Недопустимый размер изображения.' }, 502);
+            return new Response(bytes, { headers: {
+              'Content-Type': contentType,
+              'Content-Length': String(bytes.byteLength),
+              'Cache-Control': 'private, max-age=120',
+              'X-Content-Type-Options': 'nosniff',
+              'Cross-Origin-Resource-Policy': 'same-origin',
+            } });
+          }
           if (url.pathname === '/api/miniapp/state' && request.method === 'GET') {
             return json({ state: await clients.bridge(telegramId, 'state', {}, signal) });
           }
