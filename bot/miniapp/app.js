@@ -55,7 +55,24 @@
     return '<nav class="tabbar" aria-label="Основная навигация">'+items.map(([id,label,icon])=>'<button class="tab '+(state.page===id?'active':'')+'" data-page="'+id+'">'+icon+'<span>'+label+'</span></button>').join('')+'</nav>';
   }
   function art(event, extra='') {
-    return '<div class="drop-art '+extra+'">'+icons.gift+'</div>';
+    const image = event.imageId ? '<img data-image-id="'+esc(event.imageId)+'" alt="Изображение приза" loading="lazy">' : '';
+    return '<div class="drop-art '+extra+'">'+icons.gift+image+'</div>';
+  }
+  async function loadImages() {
+    for (const url of imageUrls) URL.revokeObjectURL(url);
+    imageUrls.clear();
+    const images=[...document.querySelectorAll('img[data-image-id]')];
+    await Promise.all(images.map(async img=>{
+      const id=img.dataset.imageId;
+      if(!/^[0-9a-f-]{36}$/i.test(id))return;
+      try {
+        const response=await fetch('/api/miniapp/image/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+state.token},cache:'force-cache'});
+        if(!response.ok)return;
+        const url=URL.createObjectURL(await response.blob());
+        if(!img.isConnected){URL.revokeObjectURL(url);return;}
+        imageUrls.add(url);img.src=url;
+      } catch {}
+    }));
   }
   function dropCard(event) {
     const remaining=Math.max(0,Number(event.totalTickets)-Number(event.soldTickets));
@@ -125,7 +142,7 @@
     } else if (state.modal==='coins') {
       html='<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><h2>Запросить монеты</h2><p>Бесплатные игровые монеты</p></div><button class="close-btn" data-action="close">×</button></div><p class="detail-copy">Выбери сумму и напиши коротко, зачем тебе нужны игровые монеты. Решение принимает администрация.</p><div class="preset-row">'+[500,1000,2000].map(amount=>'<button class="preset '+(state.coinAmount===amount?'selected':'')+'" data-amount="'+amount+'">'+num(amount)+'</button>').join('')+'</div><label class="field-label" for="coin-message">Комментарий</label><textarea class="textarea" id="coin-message" maxlength="1000" placeholder="Например: хочу участвовать в новом дропе"></textarea><p class="fineprint">Сумма запроса: от 1 до 100 000 игровых монет. Монеты появятся на балансе только после одобрения.</p><button class="primary-btn full" style="margin-top:15px" data-action="send-coins" '+(state.busy?'disabled':'')+'>Отправить запрос '+icons.arrow+'</button></section></div>';
     }
-    if (html) root.insertAdjacentHTML('beforeend',html);
+    if (html) { root.insertAdjacentHTML('beforeend',html); loadImages(); }
   }
   function openEvent(id) {
     const event=(state.data.events || []).find(item=>String(item.id)===String(id));
