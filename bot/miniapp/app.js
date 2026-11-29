@@ -161,7 +161,7 @@
       }
       if (name==='refresh') {await refresh();toast('Данные обновлены.');return;}
       if (name==='notifications') {state.page='profile';render();return;}
-      if (name==='open-site') {if(tg)tg.openLink(window.__SITE_URL || 'https://example.com');return;}
+      if (name==='open-site') {if(tg && state.siteUrl)tg.openLink(state.siteUrl);return;}
     } catch(error) {
       state.busy=false;render();toast(error.message || 'Не удалось выполнить действие.');
     }
@@ -190,7 +190,7 @@
       if(!data.linked) {
         errorScreen('Сначала подключи аккаунт','Telegram ещё не связан с аккаунтом Пар\'ИМБА\'нК. Открой страницу подключения на сайте, подтверди свой Telegram и вернись сюда.','Открыть привязку',()=>tg.openLink(data.linkUrl));return;
       }
-      state.token=data.token;state.data=data.state;render();
+      state.token=data.token;state.data=data.state;state.siteUrl=data.siteUrl;render();
       if(tg.BackButton){tg.BackButton.onClick(()=>{if(state.modal){state.modal=null;state.pendingIntent=null;render();}else if(state.page!=='home'){state.page='home';render();}else tg.close();});}
       document.addEventListener('visibilitychange',()=>{if(!document.hidden && state.token)refresh().catch(()=>{});});
     } catch(error) {
