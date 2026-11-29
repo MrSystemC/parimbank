@@ -3,6 +3,7 @@
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   const root = document.getElementById('app');
   const state = { token: '', data: null, page: 'home', modal: null, quantity: 1, selectedEvent: null, pendingIntent: null, pendingRequestId: '', busy: false, coinAmount: 1000 };
+  const imageUrls = new Set();
   const icons = {
     home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
     drops:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>',
@@ -125,6 +126,7 @@
     const page = ({home:homePage,drops:dropsPage,tickets:ticketsPage,balance:balancePage,results:resultsPage,profile:profilePage})[state.page] || homePage;
     root.innerHTML = page() + tabs();
     if (state.modal) renderModal();
+    loadImages();
   }
   function renderModal() {
     const event=state.selectedEvent;
