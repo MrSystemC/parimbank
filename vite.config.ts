@@ -25,6 +25,7 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const localBindingConfig = {
   name: "parimbank",
   main: "./worker/index.ts",
+  vars: { TELEGRAM_BOT_USERNAME: "parimbank_bot" },
   compatibility_flags: ["nodejs_compat"],
   d1_databases: d1
     ? [
