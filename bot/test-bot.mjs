@@ -21,7 +21,17 @@ assert.equal(pausedFetches, 0); assert.deepEqual(idleDelays, [30000, 30000]); as
 const pausedShutdown = new AbortController();
 await run({ environment: pausedEnvironment, signal: pausedShutdown.signal, maxPolls: 3, sleep: async () => { pausedShutdown.abort(new Error('paused shutdown')); throw pausedShutdown.signal.reason; }, logger: { info() {} }, fetchImpl: async () => { throw new Error('No network while paused'); } });
 for (const value of ['http://site.example', 'https://a:b@site.example', 'https://site.example/private', 'https://site.example?token=x', 'https://site.example/#x']) assert.throws(() => loadConfig({ ...environment, SITE_URL: value }), ConfigurationError);
-for (const key of ['TELEGRAM_BOT_TOKEN', 'SITE_URL', 'SITES_SERVICE_TOKEN', 'TELEGRAM_BRIDGE_SECRET']) assert.throws(() => loadConfig({ ...environment, [key]: '' }), ConfigurationError);
+for (const key of ['TELEGRAM_BOT_TOKEN', 'SITE_URL', 'TELEGRAM_BRIDGE_SECRET']) assert.throws(() => loadConfig({ ...environment, [key]: '' }), ConfigurationError);
+const directCloudflareConfig = loadConfig({ ...environment, SITES_SERVICE_TOKEN: '' });
+assert.equal(directCloudflareConfig.serviceToken, '');
+const directRequests = [];
+const directClients = createClients(directCloudflareConfig, async (url, options) => {
+  directRequests.push({ url, headers: options.headers });
+  return Response.json({ linked: false });
+});
+await directClients.bridge('123', 'status');
+assert.equal(directRequests[0].headers.Authorization, 'Bearer ' + directCloudflareConfig.bridgeSecret);
+assert.equal(directRequests[0].headers['OAI-Sites-Authorization'], undefined);
 assert.throws(() => loadConfig({ ...environment, TELEGRAM_BOT_TOKEN: '123456:foo/secret' }));
 const requests = [];
 const clients = createClients(config, async (url, options) => {
