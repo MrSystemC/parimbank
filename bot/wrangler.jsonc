@@ -9,7 +9,7 @@
   "workers_dev": true,
   "vars": {
     "TELEGRAM_BOT_USERNAME": "parimbank_bot",
-    "SITE_URL": "https://krug-events.zverm3ashinaimed512.chatgpt.site"
+    "SITE_URL": "https://parimbank.mr-systemc.workers.dev"
   },
   "assets": {
     "directory": "./miniapp",
