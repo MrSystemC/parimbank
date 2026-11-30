@@ -185,7 +185,7 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
             const imageResponse = await fetchImpl(imageUrl, {
               method: 'GET', redirect: 'manual',
               headers: {
-                'OAI-Sites-Authorization': 'Bearer ' + config.serviceToken,
+                ...(config.serviceToken ? { 'OAI-Sites-Authorization': 'Bearer ' + config.serviceToken } : {}),
                 Authorization: 'Bearer ' + config.bridgeSecret,
               },
               signal,
