@@ -29,7 +29,9 @@ export function loadConfig(environment = process.env) {
   if (site.protocol !== 'https:' || site.username || site.password || site.pathname !== '/' || site.search || site.hash) throw new ConfigurationError('SITE_URL must be an HTTPS origin without credentials, path or query.');
   const bridgeSecret = required('TELEGRAM_BRIDGE_SECRET');
   if (bridgeSecret.length < 32 || bridgeSecret.length > 256 || /[\r\n]/.test(bridgeSecret)) throw new ConfigurationError('TELEGRAM_BRIDGE_SECRET must contain 32–256 characters without newlines.');
-  const serviceToken = required('SITES_SERVICE_TOKEN');
+  // Direct Cloudflare Worker origins authenticate with TELEGRAM_BRIDGE_SECRET.
+  // A Sites service token is only needed for an origin hosted behind OpenAI Sites.
+  const serviceToken = environment.SITES_SERVICE_TOKEN?.trim() || '';
   if (/[\r\n]/.test(serviceToken)) throw new ConfigurationError('Invalid SITES_SERVICE_TOKEN format.');
   const usernameValue = environment.TELEGRAM_BOT_USERNAME?.trim() || '';
   const expectedBotUsername = usernameValue.replace(/^@/, '');
@@ -70,7 +72,9 @@ export function createClients(config, fetchImpl = fetch) {
       if (!/^\d{1,16}$/.test(telegramId) || !['status', 'claimLink', 'state', 'prepareBuy', 'confirmBuy', 'requestCoins'].includes(kind)) throw new Error('Invalid bridge request.');
       let response, json;
       try {
-        response = await fetchImpl(`${config.siteOrigin}/api/telegram/bridge`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/json', 'OAI-Sites-Authorization': `Bearer ${config.serviceToken}`, Authorization: `Bearer ${config.bridgeSecret}` }, body: JSON.stringify({ ...payload, telegramId, kind, chatType: 'private' }), signal: requestSignal(signal, 25000) });
+        const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${config.bridgeSecret}` };
+        if (config.serviceToken) headers['OAI-Sites-Authorization'] = `Bearer ${config.serviceToken}`;
+        response = await fetchImpl(`${config.siteOrigin}/api/telegram/bridge`, { method: 'POST', redirect: 'manual', headers, body: JSON.stringify({ ...payload, telegramId, kind, chatType: 'private' }), signal: requestSignal(signal, 25000) });
         if (response.status >= 300 && response.status < 400) { void response.body?.cancel().catch(() => {}); throw new ServiceError('site', 502); }
         json = await boundedJson(response);
       } catch (error) {
