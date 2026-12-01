@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { env } from "cloudflare:workers";
+import { derivePasswordBits } from "./password.mjs";
 
 export type AuthIdentity = {
   userId: string;
@@ -43,11 +44,11 @@ async function digest(value: string): Promise<string> {
 }
 
 async function hashPassword(password: string, salt: Uint8Array<ArrayBufferLike> = crypto.getRandomValues(new Uint8Array(16))): Promise<{ hash: string; salt: string }> {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  // Cloudflare's Web Crypto typings use ArrayBuffer while Node's Uint8Array is
-  // parameterized with ArrayBufferLike. The runtime accepts both representations.
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt as unknown as BufferSource, iterations: PASSWORD_ITERATIONS, hash: "SHA-256" }, key, 256);
-  return { hash: bytesToBase64(new Uint8Array(bits)), salt: bytesToBase64(salt) };
+  // Use Node's fully supported PBKDF2 implementation in Workers. This preserves
+  // the exact existing 120,000-iteration PBKDF2-SHA256 format while avoiding
+  // the lower iteration ceiling imposed by Workers' Web Crypto PBKDF2 API.
+  const bits = await derivePasswordBits(password, salt, PASSWORD_ITERATIONS);
+  return { hash: bytesToBase64(bits), salt: bytesToBase64(salt) };
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
