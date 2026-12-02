@@ -32,7 +32,7 @@ const localBindingConfig = {
     {
       name: "AUTH_LOGIN_LIMITER",
       namespace_id: "2026120201",
-      simple: { limit: 10, period: 60 },
+      simple: { limit: 10, period: 60 as const },
     },
   ],
   d1_databases: d1
