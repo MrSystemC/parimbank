@@ -27,6 +27,14 @@ const localBindingConfig = {
   main: "./worker/index.ts",
   vars: { TELEGRAM_BOT_USERNAME: "parimbank_bot" },
   compatibility_flags: ["nodejs_compat"],
+  // Approximate per-Cloudflare-location throttle for expensive password checks.
+  ratelimits: [
+    {
+      name: "AUTH_LOGIN_LIMITER",
+      namespace_id: "2026120201",
+      simple: { limit: 10, period: 60 },
+    },
+  ],
   d1_databases: d1
     ? [
         {
