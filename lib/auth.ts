@@ -44,9 +44,9 @@ async function digest(value: string): Promise<string> {
 }
 
 async function hashPassword(password: string, salt: Uint8Array<ArrayBufferLike> = crypto.getRandomValues(new Uint8Array(16))): Promise<{ hash: string; salt: string }> {
-  // Use Node's fully supported PBKDF2 implementation in Workers. This preserves
-  // the exact existing 120,000-iteration PBKDF2-SHA256 format while avoiding
-  // the lower iteration ceiling imposed by Workers' Web Crypto PBKDF2 API.
+  // Derive PBKDF2-HMAC-SHA256 through Web Crypto HMAC operations. Workers'
+  // PBKDF2 deriveBits API caps iterations at 100,000; this preserves the
+  // existing 120,000-iteration credential format without that capped API.
   const bits = await derivePasswordBits(password, salt, PASSWORD_ITERATIONS);
   return { hash: bytesToBase64(bits), salt: bytesToBase64(salt) };
 }
