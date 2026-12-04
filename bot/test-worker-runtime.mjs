@@ -1,6 +1,7 @@
 // Run the actual Worker modules in workerd. Every outbound request is mocked;
 // no account, credential, Telegram API or Site is contacted by this test.
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, createFetchMock, Log, LogLevel } from 'miniflare';
 import { eventRef } from './handler.mjs';
@@ -83,6 +84,75 @@ try{
   assert.equal(calls.some(call=>call.origin==='https://credential-sink.invalid'),false,'Manual redirect handling must refuse credential forwarding before a second outbound request');
   assert.equal(response.headers.get('Retry-After'),'5');
   console.log('PASS workerd manual redirect refusal and retry response without credentials leaving the configured origins');
+
+  const bound = new Miniflare({ log:new Log(LogLevel.NONE), workers:[
+    { ...options, name:'telegram-worker', bindings:{ ...bindings, MINIAPP_SESSION_SECRET:'fake-runtime-miniapp-secret-0123456789' }, serviceBindings:{ PARIMBANK_SITE:'parimbank' } },
+    {
+      name:'parimbank', modules:true, compatibilityDate:options.compatibilityDate,
+      bindings:{
+        SITE_URL:bindings.SITE_URL,
+        BRIDGE_SECRET:bindings.TELEGRAM_BRIDGE_SECRET,
+        SERVICE_TOKEN:bindings.SITES_SERVICE_TOKEN,
+        STATE_JSON:JSON.stringify(state),
+      },
+      script:`export default { async fetch(request, env) {
+        const url = new URL(request.url);
+        if (url.origin !== env.SITE_URL || request.headers.get('Authorization') !== 'Bearer ' + env.BRIDGE_SECRET ||
+            request.headers.get('OAI-Sites-Authorization') !== 'Bearer ' + env.SERVICE_TOKEN) return new Response(null, { status:401 });
+        if (request.method === 'POST' && url.pathname === '/api/telegram/bridge') {
+          if (request.headers.get('Content-Type') !== 'application/json') return new Response(null, { status:415 });
+          const body = await request.json();
+          if (body.telegramId !== '123' || body.chatType !== 'private') return new Response(null, { status:400 });
+          if (body.kind === 'status') return Response.json({ linked:true });
+          if (body.kind === 'state') return Response.json(JSON.parse(env.STATE_JSON));
+        }
+        if (request.method === 'GET' && url.pathname === '/api/telegram/image' && url.searchParams.get('telegramId') === '123') {
+          if (url.searchParams.get('imageId') === '11111111-1111-4111-8111-111111111111') {
+            return new Response(new Uint8Array([137,80,78,71]), { headers:{ 'Content-Type':'image/png' } });
+          }
+          return Response.redirect('https://credential-sink.invalid/collect', 302);
+        }
+        return new Response(null, { status:404 });
+      } };`,
+    },
+  ] });
+  try {
+    const outerCalls = calls.length;
+    response = await bound.dispatchFetch('https://worker.example/webhook', {
+      method:'POST', headers:{ 'Content-Type':'application/json', 'X-Telegram-Bot-Api-Secret-Token':bindings.TELEGRAM_WEBHOOK_SECRET },
+      body:JSON.stringify(update('/events',7)),
+    });
+    assert.equal(response.status,200);
+    assert.match(calls.at(-1).body.text,/Приз из общего каталога/);
+
+    const fields = { auth_date:String(Math.floor(Date.now()/1000)), user:JSON.stringify({ id:123 }) };
+    const signed = Object.entries(fields).map(([key,value])=>key+'='+value).join('\n');
+    const secret = createHmac('sha256','WebAppData').update(bindings.TELEGRAM_BOT_TOKEN).digest();
+    const hash = createHmac('sha256',secret).update(signed).digest('hex');
+    response = await bound.dispatchFetch('https://worker.example/api/miniapp/session', {
+      method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ initData:new URLSearchParams({ ...fields, hash }).toString() }),
+    });
+    assert.equal(response.status,200);
+    const session = await response.json();
+    assert.equal(session.linked,true);
+    assert.equal(session.siteUrl,bindings.SITE_URL);
+    assert.deepEqual(session.state,state);
+    const image = id => bound.dispatchFetch('https://worker.example/api/miniapp/image/'+id, { headers:{ Authorization:'Bearer '+session.token } });
+    response = await image('11111111-1111-4111-8111-111111111111');
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('Content-Type'),'image/png');
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()),new Uint8Array([137,80,78,71]));
+    response = await image('22222222-2222-4222-8222-222222222222');
+    assert.equal(response.status,502);
+
+    const allowed = calls.slice(outerCalls);
+    assert(allowed.some(call=>call.path.endsWith('/getMe')));
+    assert(allowed.some(call=>call.path.endsWith('/sendMessage')));
+    assert(allowed.every(call=>call.origin==='https://api.telegram.org' && !call.headers.has('authorization') && !call.headers.has('oai-sites-authorization')));
+    console.log('PASS workerd service binding for webhook bridge, Mini App session and images, with only Telegram API using outbound fetch');
+  } finally {
+    await bound.dispose();
+  }
 }finally{
   await miniflare.dispose();
   await fetchMock.close();

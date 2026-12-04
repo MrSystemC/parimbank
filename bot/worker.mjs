@@ -136,6 +136,10 @@ function miniAppFailure(error, logger) {
 /** Stateless transport; mutation deduplication remains in the Site bridge. */
 export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadlineMs = 25000, now = Date.now, makeHandler = createHandler } = {}) {
   let identityCache = null;
+  function makeSiteFetch(environment) {
+    const site = environment.PARIMBANK_SITE;
+    return site ? (url, init) => site.fetch(new Request(url, init)) : fetchImpl;
+  }
   async function verifyIdentity(config, clients, signal) {
     const key = `${config.token}\0${config.expectedBotUsername}`;
     if (identityCache?.key === key && identityCache.expiresAt > now()) return identityCache.username;
@@ -161,7 +165,8 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
           if (!workerEnabled(environment)) return json({ error: 'Mini App is paused.' }, 503);
           const config = loadConfig(environment);
           if (!config.expectedBotUsername) throw new ConfigurationError('TELEGRAM_BOT_USERNAME is required.');
-          const signal = AbortSignal.timeout(25000), clients = createClients(config, fetchImpl);
+          const siteFetch = makeSiteFetch(environment);
+          const signal = AbortSignal.timeout(25000), clients = createClients(config, fetchImpl, siteFetch);
           await verifyIdentity(config, clients, signal);
           if (url.pathname === '/api/miniapp/session') {
             if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' });
@@ -182,7 +187,7 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
             const imageUrl = new URL('/api/telegram/image', config.siteOrigin);
             imageUrl.searchParams.set('telegramId', telegramId);
             imageUrl.searchParams.set('imageId', imageMatch[1]);
-            const imageResponse = await fetchImpl(imageUrl, {
+            const imageResponse = await siteFetch(imageUrl, {
               method: 'GET', redirect: 'manual',
               headers: {
                 ...(config.serviceToken ? { 'OAI-Sites-Authorization': 'Bearer ' + config.serviceToken } : {}),
@@ -250,7 +255,7 @@ export function createWebhookWorker({ fetchImpl = fetch, logger = console, deadl
       let rejectDeadline;
       const deadline = new Promise((_, reject) => { rejectDeadline = () => reject(controller.signal.reason); controller.signal.addEventListener('abort', rejectDeadline, { once: true }); });
       const processing = (async () => {
-        const update = await readUpdate(request, controller.signal), clients = createClients(config, fetchImpl);
+        const update = await readUpdate(request, controller.signal), clients = createClients(config, fetchImpl, makeSiteFetch(environment));
         // Identity failures are configuration errors, not chat-delivery errors.
         const botUsername = await verifyIdentity(config, clients, controller.signal);
         try { await makeHandler({ clients, siteOrigin: config.siteOrigin, botUsername, miniAppUrl: new URL(request.url).origin }).handle(update, controller.signal); }
