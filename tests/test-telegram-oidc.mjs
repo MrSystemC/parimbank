@@ -43,7 +43,7 @@ const sign=async (nonce,signingKey=pair.privateKey,overrides={})=>{
  const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signingKey,new TextEncoder().encode(input));
  return input+'.'+Buffer.from(signature).toString('base64url');
 };
-let nextTokenFactory=null,tokenCalls=0,tokenVerifier='',activeNonce='';
+let nextTokenFactory=null,tokenCalls=0,tokenVerifier='',activeNonce='',stateCookie='';
 globalThis.fetch=async (input,init)=>{
  const url=String(input);
  if(url==='https://oauth.telegram.org/.well-known/jwks.json')return Response.json({keys:[jwk]});
@@ -59,6 +59,8 @@ globalThis.fetch=async (input,init)=>{
 async function begin(returnTo='/'){
  const response=await login.beginTelegramLogin(new Request('https://parimbank.mr-systemc.workers.dev/api/auth/telegram/start?return_to='+encodeURIComponent(returnTo)));
  assert.equal(response.status,302);
+ stateCookie=response.headers.get('set-cookie').split(';')[0];
+ assert.match(response.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Lax/);
  const authUrl=new URL(response.headers.get('location'));
  assert.equal(authUrl.origin,'https://oauth.telegram.org');
  assert.equal(authUrl.searchParams.get('client_id'),runtime.TELEGRAM_LOGIN_CLIENT_ID);
@@ -70,11 +72,12 @@ async function begin(returnTo='/'){
  return authUrl;
 }
 async function callback(authUrl,code='one'){
- return login.finishTelegramLogin(new Request('https://parimbank.mr-systemc.workers.dev/api/auth/telegram/callback?code='+code+'&state='+encodeURIComponent(authUrl.searchParams.get('state'))));
+ return login.finishTelegramLogin(new Request('https://parimbank.mr-systemc.workers.dev/api/auth/telegram/callback?code='+code+'&state='+encodeURIComponent(authUrl.searchParams.get('state')),{headers:{Cookie:stateCookie}}));
 }
 nextTokenFactory=nonce=>sign(nonce);
 const first=await begin('/admin?tab=users');
 const saved=database.prepare('SELECT code_verifier,nonce FROM telegram_login_states').get();
+await assert.rejects(()=>login.finishTelegramLogin(new Request('https://parimbank.mr-systemc.workers.dev/api/auth/telegram/callback?code=missing-cookie&state='+encodeURIComponent(first.searchParams.get('state')))),error=>error.status===400);
 assert.equal(Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.code_verifier))).toString('base64url'),first.searchParams.get('code_challenge'),'PKCE challenge matches stored verifier');
 const firstResponse=await callback(first);
 assert.equal(firstResponse.status,303);
