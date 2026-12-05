@@ -72,7 +72,7 @@ assert.equal(database.prepare("SELECT COUNT(*) AS n FROM telegram_links WHERE us
 
 await assert.rejects(()=>service.manageUserAccount(request({...base,userId:'owner'})),error=>error.status===403);
 actorId='member';actorRole='admin';
-await assert.rejects(()=>service.manageUserAccount(request({...base,userId:'telegram_only'})),error=>error.status===403,'An administrator cannot manage their own account');
+await assert.rejects(()=>service.manageUserAccount(request({...base,userId:'member'})),error=>error.status===403,'An administrator cannot manage their own account');
 actorId='owner';actorRole='owner';
 await assert.rejects(()=>service.manageUserAccount(request({...base,userId:'telegram_only',username:'telegram_only',newPassword:'',email:'new@example.test'})),error=>error.status===409,'Duplicate contact email is rejected');
 await assert.rejects(()=>service.manageUserAccount(request({...base,userId:'telegram_only',username:'member_renamed',newPassword:'AnotherStrong123!',email:'only2@example.test'})),error=>error.status===409,'Duplicate username is rejected');
