@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   try {
     const limiter = (env as typeof env & { AUTH_LOGIN_LIMITER?: { limit(input: { key: string }): Promise<{ success: boolean }> } }).AUTH_LOGIN_LIMITER;
     const gate = await enforceLoginRateLimit({ limiter, clientIp: request.headers.get('cf-connecting-ip'), production: import.meta.env.PROD });
-    if (!gate.ok) throw new AuthError(gate.message, gate.status);
+    if (!gate.ok) throw new AuthError(gate.message || 'Слишком много попыток входа. Попробуйте позже.', gate.status);
     return await beginTelegramLogin(request);
   } catch (error) {
     const url = new URL('/login', request.url);
