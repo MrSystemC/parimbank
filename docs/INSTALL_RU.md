@@ -27,7 +27,7 @@ node -e "const fs=require('node:fs');fs.copyFileSync('config/env.example','.dev.
 
 Последняя команда создаёт локальную конфигурацию. Если `.dev.vars` уже существует, она остановится с `EEXIST`, сохранив прежние значения. Используйте существующую конфигурацию или сначала сделайте её резервную копию. Не запускайте несколько установок зависимостей одновременно. `install:ci` использует зафиксированный lockfile и включает инструменты сборки, необходимые проекту.
 
-В `config/env.example` находятся только настройки локального Worker и Telegram. Файл `.dev.vars` игнорируется Git. Логин и пароль владельца создаются через `/setup` и в конфигурацию не записываются.
+В `config/env.example` находятся только настройки локального Worker и Telegram. Файл `.dev.vars` игнорируется Git. Логин и пароль владельца создаются через `/setup` и в конфигурацию не записываются. Настройка Telegram OIDC и BotFather описана в [TELEGRAM_LOGIN_RU.md](TELEGRAM_LOGIN_RU.md); OIDC Client Secret задаётся как Secret, а не как обычная переменная.
 
 | Имя | Назначение |
 | --- | --- |
@@ -35,6 +35,9 @@ node -e "const fs=require('node:fs');fs.copyFileSync('config/env.example','.dev.
 | Изображения | Хранятся в D1 как BLOB; отдельная привязка объектного хранилища не нужна |
 | `TELEGRAM_BOT_USERNAME` | Необязательное имя подключаемого бота без `@` |
 | `TELEGRAM_BRIDGE_SECRET` | Необязательный серверный секрет Telegram bridge; при подключении должен совпасть с процессом бота |
+| `TELEGRAM_LOGIN_CLIENT_ID` | Необязательный OIDC Client ID из BotFather → Login Widget |
+| `TELEGRAM_LOGIN_CLIENT_SECRET` | Необязательный OIDC Client Secret; только Secret/runtime secret, не записывать в Git |
+| `TELEGRAM_LOGIN_REDIRECT_URI` | Необязательный точный HTTPS callback URI для Telegram OIDC |
 
 Привязка D1 объявлена в `.openai/hosting.json`; локально её создаёт эмулятор. Не вставляйте ключи Cloudflare, пароль или идентификатор пользователя вместо этих привязок.
 
