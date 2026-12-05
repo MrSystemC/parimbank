@@ -43,7 +43,7 @@ const sign=async (nonce,signingKey=pair.privateKey,overrides={})=>{
  const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signingKey,new TextEncoder().encode(input));
  return input+'.'+Buffer.from(signature).toString('base64url');
 };
-let nextTokenFactory=null,tokenCalls=0,tokenVerifier='',activeNonce='',stateCookie='';
+let nextTokenFactory=null,tokenCalls=0,tokenVerifier='',activeNonce='',activeReturnTo='',stateCookie='';
 globalThis.fetch=async (input,init)=>{
  const url=String(input);
  if(url==='https://oauth.telegram.org/.well-known/jwks.json')return Response.json({keys:[jwk]});
@@ -67,7 +67,8 @@ async function begin(returnTo='/'){
  assert.equal(authUrl.searchParams.get('response_type'),'code');
  assert.equal(authUrl.searchParams.get('code_challenge_method'),'S256');
  const stateHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(authUrl.searchParams.get('state')))).toString('hex');
- activeNonce=database.prepare('SELECT nonce FROM telegram_login_states WHERE state_hash=?').get(stateHash)?.nonce||'';
+ const stateRow=database.prepare('SELECT nonce,return_to FROM telegram_login_states WHERE state_hash=?').get(stateHash);
+ activeNonce=stateRow?.nonce||'';activeReturnTo=stateRow?.return_to||'';
  assert.ok(activeNonce);
  return authUrl;
 }
@@ -138,5 +139,5 @@ await assert.rejects(()=>callback(revokedAuth,'revoked'),error=>error.status===4
 nextTokenFactory=nonce=>sign(nonce);
 
 const unsafeReturn=await begin('https://evil.example');
-assert.equal(database.prepare('SELECT return_to FROM telegram_login_states ORDER BY created_at DESC LIMIT 1').get().return_to,'/','External return URLs are reduced to the local home page');
+assert.equal(activeReturnTo,'/','External return URLs are reduced to the local home page');
 console.log('PASS Telegram OIDC: PKCE/state/nonce, RS256/JWKS verification, single-use callback, safe return path, account provisioning, legacy link migration, session issuance, blocked and revoked identity guards');
