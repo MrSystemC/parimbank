@@ -180,6 +180,8 @@ async function resolveTelegramUser(profile: TelegramProfile): Promise<string> {
     if (existing.revoked_at) throw new AuthError('Вход через этот Telegram отключён администрацией. Используйте другой способ входа или обратитесь в поддержку.', 403);
     if (existing.status !== 'active' || existing.is_demo) throw new AuthError('Аккаунт ограничен. Вход через Telegram недоступен.', 403);
     const userId = String(existing.user_id);
+    const mappedLink = await db.prepare('SELECT user_id FROM telegram_links WHERE telegram_id=?').bind(profile.id).first<Row>();
+    if (mappedLink && String(mappedLink.user_id) !== userId) throw new AuthError('Эта учётная запись Telegram уже привязана к другому аккаунту.', 409);
     const otherLink = await db.prepare('SELECT telegram_id FROM telegram_links WHERE user_id=? AND telegram_id<>?').bind(userId, profile.id).first<Row>();
     if (otherLink) throw new AuthError('К аккаунту подключён другой Telegram. Войдите обычным способом и проверьте настройки привязки.', 409);
     await db.batch([
