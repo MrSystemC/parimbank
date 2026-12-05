@@ -124,24 +124,31 @@ async function readJson(response: Response, label: string): Promise<Record<strin
   } catch { throw new AuthError(`${label}: получен некорректный ответ Telegram.`, 502); }
 }
 
-async function exchangeCode(code: string, verifier: string) {
+async function exchangeCode(code: string, verifier: string, setStage: (stage: string) => void) {
+  setStage('prepare-token-request');
   const config = settings();
+  const authorization = `Basic ${btoa(`${config.clientId}:${config.clientSecret}`)}`;
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: config.redirectUri,
+    client_id: config.clientId,
+    code_verifier: verifier,
+  });
+
+  setStage('fetch-token-endpoint');
   const response = await fetch('https://oauth.telegram.org/token', {
     method: 'POST',
     headers: {
-      'Authorization': `Basic ${btoa(`${config.clientId}:${config.clientSecret}`)}`,
+      'Authorization': authorization,
       'Content-Type': 'application/x-www-form-urlencoded',
       'Accept': 'application/json',
     },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: config.redirectUri,
-      client_id: config.clientId,
-      code_verifier: verifier,
-    }),
+    body,
     redirect: 'error',
   });
+
+  setStage('parse-token-response');
   const result = await readJson(response, 'Обмен кода');
   if (typeof result.id_token !== 'string' || result.id_token.length > 32_000) throw new AuthError('Telegram не вернул подтверждение личности.', 502);
   return result.id_token;
@@ -275,7 +282,7 @@ export async function finishTelegramLogin(request: Request): Promise<Response> {
     if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
     if (!code || code.length > 4096) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
     stage = 'exchange-authorization-code';
-    const token = await exchangeCode(code, String(saved.code_verifier));
+    const token = await exchangeCode(code, String(saved.code_verifier), nextStage => { stage = nextStage; });
     stage = 'verify-id-token';
     const profile = await verifyIdToken(token, String(saved.nonce));
     stage = 'resolve-account';
@@ -296,6 +303,15 @@ export async function finishTelegramLogin(request: Request): Promise<Response> {
       errorType: error instanceof AuthError ? 'AuthError' : error instanceof Error ? error.name : 'UnknownError',
       status: error instanceof AuthError ? error.status : undefined,
       reason: error instanceof AuthError ? error.message : undefined,
+      diagnostic: error instanceof Error
+        ? error.message.replace(/https?:\\/\\/[^\\s"'\x60]+/gi, '[url]').replace(/[A-Za-z0-9_~+/=-]{32,}/g, '[redacted]').slice(0, 160)
+        : undefined,
+      causeCode: error && typeof error === 'object' && 'cause' in error &&
+        (error as { cause?: { code?: unknown } }).cause &&
+        typeof (error as { cause?: { code?: unknown } }).cause?.code === 'string' &&
+        /^[A-Z0-9_]{2,40}$/.test((error as { cause: { code: string } }).cause.code)
+        ? (error as { cause: { code: string } }).cause.code
+        : undefined,
     });
     throw error;
   }
