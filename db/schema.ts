@@ -15,6 +15,22 @@ export const authSessions = sqliteTable('auth_sessions', {
   tokenHash: text('token_hash').primaryKey(), userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: integer('created_at').notNull(), lastSeenAt: integer('last_seen_at').notNull(), expiresAt: integer('expires_at').notNull(),
 }, t => [index('auth_sessions_user').on(t.userId), index('auth_sessions_expiry').on(t.expiresAt)]);
+export const userProfiles = sqliteTable('user_profiles', {
+  userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  email: text('email'), emailVerifiedAt: integer('email_verified_at'), updatedAt: integer('updated_at').notNull(),
+  updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+}, t => [uniqueIndex('user_profiles_email_unique').on(t.email)]);
+export const telegramAuthIdentities = sqliteTable('telegram_auth_identities', {
+  telegramId: text('telegram_id').primaryKey(), userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  username: text('username'), firstName: text('first_name'), lastName: text('last_name'), photoUrl: text('photo_url'),
+  createdAt: integer('created_at').notNull(), lastLoginAt: integer('last_login_at').notNull(),
+  revokedAt: integer('revoked_at'), revokedBy: text('revoked_by').references(() => users.id, { onDelete: 'set null' }),
+  revocationReason: text('revocation_reason'),
+}, t => [index('telegram_auth_identities_user').on(t.userId,t.createdAt)]);
+export const telegramLoginStates = sqliteTable('telegram_login_states', {
+  stateHash: text('state_hash').primaryKey(), nonce: text('nonce').notNull(), codeVerifier: text('code_verifier').notNull(),
+  returnTo: text('return_to').notNull(), createdAt: integer('created_at').notNull(), expiresAt: integer('expires_at').notNull(),
+}, t => [index('telegram_login_states_expiry').on(t.expiresAt)]);
 export const prizeImages = sqliteTable('prize_images', {
   id: text('id').primaryKey(), storageKey: text('storage_key').notNull().unique(), contentType: text('content_type').notNull(),
   size: integer('size').notNull(), imageData: blob('image_data'), createdBy: text('created_by').notNull().references(() => users.id), createdAt: integer('created_at').notNull(),

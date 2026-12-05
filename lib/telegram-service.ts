@@ -80,7 +80,10 @@ export async function performTelegramLinkAction(request:Request) {
   if(!['create','confirm','unlink'].includes(body.kind))throw new AppError('Неизвестное действие подключения.');
   if(Object.keys(body).some(key=>!['kind','requestId'].includes(key)))throw new AppError('Некорректные поля подключения.');
   if(body.kind==='unlink') {
+    const passwordLogin=await ctx.db.prepare('SELECT user_id FROM auth_credentials WHERE user_id=?').bind(ctx.id).first<Row>();
+    if(!passwordLogin)throw new AppError('Перед отключением Telegram сначала задайте логин и пароль, чтобы не потерять доступ к аккаунту.',409);
     await ctx.db.batch([
+      ctx.db.prepare("UPDATE telegram_auth_identities SET revoked_at=?,revoked_by=?,revocation_reason='Пользователь отключил Telegram' WHERE user_id=? AND telegram_id=(SELECT telegram_id FROM telegram_links WHERE user_id=? LIMIT 1) AND revoked_at IS NULL").bind(timestamp,ctx.id,ctx.id,ctx.id),
       ctx.db.prepare('DELETE FROM telegram_links WHERE user_id=?').bind(ctx.id),
       ctx.db.prepare('DELETE FROM telegram_link_requests WHERE user_id=?').bind(ctx.id),
       ctx.db.prepare("DELETE FROM telegram_buy_intents WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM purchases p WHERE p.user_id=telegram_buy_intents.user_id AND p.request_id='tgbuy_'||telegram_buy_intents.id)").bind(ctx.id),
@@ -112,7 +115,10 @@ export async function performTelegramLinkAction(request:Request) {
   try {
     const result=await ctx.db.batch([
       ctx.db.prepare('DELETE FROM telegram_links WHERE expires_at<=?').bind(timestamp),
-      ctx.db.prepare(`INSERT INTO telegram_links (id,user_id,telegram_id,username,linked_at,expires_at) SELECT ?,r.user_id,r.telegram_id,r.username,?,? FROM telegram_link_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND r.expires_at>? AND r.telegram_id IS NOT NULL AND r.claimed_at IS NOT NULL AND u.status='active' AND u.is_demo=0 AND NOT EXISTS (SELECT 1 FROM telegram_links l WHERE l.user_id=r.user_id OR l.telegram_id=r.telegram_id)`).bind(linkId,timestamp,timestamp+LINK_LIFETIME,requestId,ctx.id,timestamp),
+      ctx.db.prepare(`INSERT INTO telegram_links (id,user_id,telegram_id,username,linked_at,expires_at) SELECT ?,r.user_id,r.telegram_id,r.username,?,? FROM telegram_link_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=? AND r.expires_at>? AND r.telegram_id IS NOT NULL AND r.claimed_at IS NOT NULL AND u.status='active' AND u.is_demo=0 AND NOT EXISTS (SELECT 1 FROM telegram_links l WHERE l.user_id=r.user_id OR l.telegram_id=r.telegram_id) AND NOT EXISTS (SELECT 1 FROM telegram_auth_identities i WHERE i.telegram_id=r.telegram_id AND i.user_id<>r.user_id)`).bind(linkId,timestamp,timestamp+LINK_LIFETIME,requestId,ctx.id,timestamp),
+      ctx.db.prepare(`INSERT INTO telegram_auth_identities (telegram_id,user_id,username,first_name,last_name,photo_url,created_at,last_login_at)
+        SELECT l.telegram_id,l.user_id,l.username,NULL,NULL,NULL,?,? FROM telegram_links l WHERE l.id=? AND l.user_id=?
+        ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username,last_login_at=excluded.last_login_at,revoked_at=NULL,revoked_by=NULL,revocation_reason=NULL WHERE telegram_auth_identities.user_id=excluded.user_id`).bind(timestamp,timestamp,linkId,ctx.id),
       ctx.db.prepare('DELETE FROM telegram_link_requests WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM telegram_links WHERE id=?)').bind(requestId,ctx.id,linkId),
     ]);
     if(!result[1].meta.changes)throw new AppError('Этот аккаунт уже подключён или запрос изменился. Обновите страницу.',409);

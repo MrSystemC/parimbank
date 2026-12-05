@@ -52,10 +52,16 @@ export async function getAdminRecords(request: Request): Promise<AdminRecordsPag
       const role = `CASE WHEN u.id=${owner} THEN 'owner' ELSE u.role END`;
       if (['active', 'blocked'].includes(filter)) { conditions.push('u.status=?'); values.push(filter); }
       else if (filter !== 'all') { conditions.push(`(${role})=?`); values.push(filter); }
-      select = `u.*,${role} AS effective_role,(SELECT COUNT(*) FROM tickets WHERE user_id=u.id) AS ticket_count,(SELECT COUNT(DISTINCT event_id) FROM tickets WHERE user_id=u.id) AS event_count`;
-      search = "u.name||' '||u.id";
+      select = `u.*,${role} AS effective_role,(SELECT COUNT(*) FROM tickets WHERE user_id=u.id) AS ticket_count,(SELECT COUNT(DISTINCT event_id) FROM tickets WHERE user_id=u.id) AS event_count,
+        (SELECT username FROM auth_credentials WHERE user_id=u.id) AS username,
+        (SELECT email FROM user_profiles WHERE user_id=u.id) AS email,
+        (SELECT telegram_id FROM telegram_auth_identities WHERE user_id=u.id AND revoked_at IS NULL ORDER BY last_login_at DESC LIMIT 1) AS telegram_id,
+        EXISTS(SELECT 1 FROM auth_credentials WHERE user_id=u.id) AS has_password,
+        (SELECT COUNT(*) FROM auth_sessions WHERE user_id=u.id AND expires_at>CAST(strftime('%s','now') AS INTEGER)*1000) AS active_sessions,
+        EXISTS(SELECT 1 FROM telegram_links WHERE user_id=u.id AND expires_at>CAST(strftime('%s','now') AS INTEGER)*1000) AS telegram_linked`;
+      search = "u.name||' '||u.id||' '||COALESCE((SELECT username FROM auth_credentials WHERE user_id=u.id),'')||' '||COALESCE((SELECT email FROM user_profiles WHERE user_id=u.id),'')||' '||COALESCE((SELECT telegram_id FROM telegram_auth_identities WHERE user_id=u.id AND revoked_at IS NULL),'')";
       order = 'u.created_at DESC,u.id';
-      map = row => ({ id: row.id, name: row.name, balance: row.balance, role: row.effective_role, status: row.status, createdAt: iso(row.created_at), ticketCount: row.ticket_count, eventCount: row.event_count });
+      map = row => ({ id: row.id, name: row.name, balance: row.balance, role: row.effective_role, status: row.status, createdAt: iso(row.created_at), ticketCount: row.ticket_count, eventCount: row.event_count, username: row.username ? String(row.username) : null, email: row.email ? String(row.email) : null, telegramId: row.telegram_id ? String(row.telegram_id) : null, hasPassword: !!row.has_password, activeSessions: Number(row.active_sessions || 0), telegramLinked: !!row.telegram_linked });
       break;
     }
     case 'requests': {
