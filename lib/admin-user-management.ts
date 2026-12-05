@@ -1,7 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { hashPassword } from './auth';
-import { AppError } from './event-service';
-import { getAdministrativeContext } from './event-service';
+import { AppError, getAdministrativeContext } from './event-service';
 
 type Row = Record<string, unknown>;
 const now = () => Date.now();
@@ -130,7 +129,7 @@ export async function manageUserAccount(request: Request) {
     const result = await database.batch(statements);
     if (!result[0]?.meta.changes) throw new AppError('Профиль или ваши права изменились. Обновите страницу и повторите действие.',409);
   } catch (error) {
-    if (error instanceof AuthError) throw error;
+    if (error instanceof AppError) throw error;
     if (String(error).toLowerCase().includes('unique')) throw new AppError('Логин или email уже используется другим аккаунтом.',409);
     throw new AppError('Не удалось безопасно обновить аккаунт. Изменения не сохранены.',503);
   }
