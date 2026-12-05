@@ -172,6 +172,23 @@ globalThis.fetch=async (input,init)=>{
 const redirectAttempt=await begin('/');
 await assert.rejects(()=>callback(redirectAttempt,'redirect-attempt'),error=>error.status===502);
 assert.equal(observedTokenRedirectMode,'manual','Redirect responses must be inspected without following them');
+const originalDateNow=Date.now;
+Date.now=()=>originalDateNow()+11*60*1000;
+globalThis.fetch=async (input,init)=>{
+  if(String(input)==='https://oauth.telegram.org/token') {
+    return Response.json({id_token:await nextTokenFactory(activeNonce)});
+  }
+  if(String(input)==='https://oauth.telegram.org/.well-known/jwks.json') {
+    observedJwksRedirectMode=init?.redirect||'';
+    return new Response(null,{status:302,headers:{Location:'https://attacker.invalid/jwks'}});
+  }
+  throw new Error('Unexpected URL');
+};
+const jwksRedirectAttempt=await begin('/');
+nextTokenFactory=nonce=>sign(nonce);
+await assert.rejects(()=>callback(jwksRedirectAttempt,'jwks-redirect'),error=>error.status===502);
+assert.equal(observedJwksRedirectMode,'manual','JWKS redirects must be rejected without following them');
+Date.now=originalDateNow;
 globalThis.fetch=originalFetch;
 console.error=originalConsoleError;
 console.log('PASS Telegram OIDC: PKCE/state/nonce, RS256/JWKS verification, single-use callback, safe return path, account provisioning, legacy link migration, session issuance, blocked and revoked identity guards');
