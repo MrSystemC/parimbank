@@ -159,7 +159,7 @@ async function writePrivate(filePath, data) {
 function timestampName(date = new Date()) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 }
-async function verifyBackupFile(filePath, passphrase = process.env.PARIMBANK_BACKUP_PASSPHRASE) {
+export async function verifyBackupFile(filePath, passphrase = process.env.PARIMBANK_BACKUP_PASSPHRASE) {
   const info = await stat(filePath);
   if (!info.isFile() || info.size > MAX_ARCHIVE_BYTES) throw new Error('Файл резервной копии отсутствует или слишком велик.');
   const file = await readFile(filePath);
