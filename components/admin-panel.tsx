@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, KeyRound, LayoutDashboard, Mail, MessageCircle, Pause, Play, Plus, Search, Settings2, ShieldCheck, SlidersHorizontal, Tag, Ticket, Users, Wallet, X } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, KeyRound, LayoutDashboard, MessageCircle, Pause, Play, Plus, Search, Settings2, ShieldCheck, SlidersHorizontal, Tag, Ticket, Users, Wallet, X } from 'lucide-react';
 import type { AppEvent, AppState } from '@/lib/event-types';
 import { RegionCityFields } from '@/components/location-picker';
 import { MessagesCenter } from '@/components/messages-center';
