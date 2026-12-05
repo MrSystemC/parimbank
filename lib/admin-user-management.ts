@@ -64,7 +64,7 @@ export async function manageUserAccount(request: Request) {
   if (userId === ctx.id) throw new AuthError('Нельзя изменять собственный аккаунт из этого раздела.', 403);
   const target = await database.prepare('SELECT id,name,role,status,is_demo FROM users WHERE id=?').bind(userId).first<Row>();
   if (!target || target.is_demo) throw new AuthError('Пользователь не найден.', 404);
-  const credential = await database.prepare('SELECT username,password_hash,password_salt FROM auth_credentials WHERE user_id=?').bind(userId).first<Row>();
+  const credential = await database.prepare('SELECT username,password_hash,password_salt,created_at FROM auth_credentials WHERE user_id=?').bind(userId).first<Row>();
   const profile = await database.prepare('SELECT email FROM user_profiles WHERE user_id=?').bind(userId).first<Row>();
   const currentUsername = credential?.username ? String(credential.username) : null;
   const username = usernameRaw || currentUsername;
@@ -88,7 +88,7 @@ export async function manageUserAccount(request: Request) {
   const details: string[] = [];
   if (String(target.name) !== name) details.push('изменено имя');
   if (username && username !== currentUsername) details.push('изменён логин');
-  if ((profile?.email || null) !== email) details.push('изменён контактный email');
+  if ((profile?.email ? String(profile.email) : null) !== email) details.push('изменён контактный email');
   if (passwordChanged) details.push('установлен новый пароль');
   if (revokeSessions) details.push('отозваны сессии');
   if (input.disconnectTelegram) details.push('отключён Telegram');
