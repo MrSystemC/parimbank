@@ -147,15 +147,48 @@ assert.equal(activeReturnTo,'/','External return URLs are reduced to the local h
 const originalFetch=globalThis.fetch;
 const originalConsoleError=console.error;
 const diagnosticLogs=[];
+let observedTokenRedirectMode='';
+let observedJwksRedirectMode='';
 console.error=(...args)=>diagnosticLogs.push(args);
 globalThis.fetch=async (input,init)=>{
-  if(String(input)==='https://oauth.telegram.org/token') throw new TypeError('fetch failed');
+  if(String(input)==='https://oauth.telegram.org/token') {
+    observedTokenRedirectMode=init?.redirect||'';
+    throw new TypeError('fetch failed');
+  }
   return originalFetch(input,init);
 };
 const networkFailure=await begin('/');
 await assert.rejects(()=>callback(networkFailure,'network-failure'),error=>error instanceof TypeError);
 assert.ok(diagnosticLogs.some(args=>args[1]?.stage==='fetch-token-endpoint'),'Token endpoint network failures must identify the exact failing stage');
 assert.ok(diagnosticLogs.some(args=>args[1]?.diagnostic==='fetch failed'),'Safe diagnostic should preserve a non-sensitive network error message');
+assert.equal(observedTokenRedirectMode,'manual','Token exchange must never auto-follow redirects');
+globalThis.fetch=async (input,init)=>{
+  if(String(input)==='https://oauth.telegram.org/token') {
+    observedTokenRedirectMode=init?.redirect||'';
+    return new Response(null,{status:302,headers:{Location:'https://attacker.invalid/collect'}});
+  }
+  return originalFetch(input,init);
+};
+const redirectAttempt=await begin('/');
+await assert.rejects(()=>callback(redirectAttempt,'redirect-attempt'),error=>error.status===502);
+assert.equal(observedTokenRedirectMode,'manual','Redirect responses must be inspected without following them');
+const originalDateNow=Date.now;
+Date.now=()=>originalDateNow()+11*60*1000;
+globalThis.fetch=async (input,init)=>{
+  if(String(input)==='https://oauth.telegram.org/token') {
+    return Response.json({id_token:await nextTokenFactory(activeNonce)});
+  }
+  if(String(input)==='https://oauth.telegram.org/.well-known/jwks.json') {
+    observedJwksRedirectMode=init?.redirect||'';
+    return new Response(null,{status:302,headers:{Location:'https://attacker.invalid/jwks'}});
+  }
+  throw new Error('Unexpected URL');
+};
+const jwksRedirectAttempt=await begin('/');
+nextTokenFactory=nonce=>sign(nonce);
+await assert.rejects(()=>callback(jwksRedirectAttempt,'jwks-redirect'),error=>error.status===502);
+assert.equal(observedJwksRedirectMode,'manual','JWKS redirects must be rejected without following them');
+Date.now=originalDateNow;
 globalThis.fetch=originalFetch;
 console.error=originalConsoleError;
 console.log('PASS Telegram OIDC: PKCE/state/nonce, RS256/JWKS verification, single-use callback, safe return path, account provisioning, legacy link migration, session issuance, blocked and revoked identity guards');

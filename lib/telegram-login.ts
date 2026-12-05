@@ -145,8 +145,15 @@ async function exchangeCode(code: string, verifier: string, setStage: (stage: st
       'Accept': 'application/json',
     },
     body,
-    redirect: 'error',
+    // Workers only supports "follow" and "manual" unless the
+    // fetch_redirect_error compatibility flag is enabled. Use manual and
+    // reject every redirect explicitly so credentials/codes are never forwarded.
+    redirect: 'manual',
   });
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new AuthError('Telegram перенаправил запрос авторизации. Вход остановлен.', 502);
+  }
 
   setStage('parse-token-response');
   const result = await readJson(response, 'Обмен кода');
@@ -156,7 +163,13 @@ async function exchangeCode(code: string, verifier: string, setStage: (stage: st
 
 async function getJwks(): Promise<JsonWebKey[]> {
   if (jwksCache && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
-  const response = await fetch('https://oauth.telegram.org/.well-known/jwks.json', { headers: { Accept: 'application/json' }, redirect: 'error' });
+  const response = await fetch('https://oauth.telegram.org/.well-known/jwks.json', {
+    headers: { Accept: 'application/json' },
+    redirect: 'manual',
+  });
+  if (response.status >= 300 && response.status < 400) {
+    throw new AuthError('Адрес проверки подписи Telegram перенаправил запрос. Вход остановлен.', 502);
+  }
   const result = await readJson(response, 'Проверка подписи');
   if (!Array.isArray(result.keys) || result.keys.length > 20) throw new AuthError('Не удалось проверить подпись Telegram.', 502);
   const keys = result.keys.filter((key): key is JsonWebKey => !!key && typeof key === 'object' && (key as JsonWebKey).kty === 'RSA' && typeof (key as JsonWebKey & { kid?: string }).kid === 'string');
