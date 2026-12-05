@@ -132,6 +132,10 @@ try {
  database.prepare("UPDATE users SET status='active' WHERE id='alice'").run();
  const relink=await connect('alice',aliceTelegram);assert.notEqual(relink.id,aliceLink.id);
  await rejects(()=>bridge({kind:'confirmBuy',telegramId:aliceTelegram,intentId:stillPending.intentId}),404);
+ const telegramOnlyLink=await connect('telegram_only','404');
+ await as('telegram_only');await rejects(()=>site({kind:'unlink'}),409);
+ await DB.prepare("INSERT INTO auth_credentials (user_id,username,password_hash,password_salt,created_at,updated_at) VALUES ('telegram_only','telegram_only','test-hash','test-salt',?,?)").bind(clock,clock).run();
+ await site({kind:'unlink'});assert.deepEqual(await bridge({kind:'status',telegramId:'404'}),{linked:false});
  const ownerLink=await connect('owner','303');response=await bridge({kind:'state',telegramId:'303'});assert.notEqual(response.user.isAdmin,true);assert(!('state' in response));assert(!('adminUsers' in response));
  database.prepare('UPDATE telegram_links SET expires_at=? WHERE id=?').run(clock-1,ownerLink.id);assert.deepEqual(await bridge({kind:'status',telegramId:'303'}),{linked:false});
  console.log('PASS coin-request replay, blocked users, unlink/relink generation and linked-owner privacy');
