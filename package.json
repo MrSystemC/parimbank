@@ -21,7 +21,8 @@
     "backup": "node scripts/backup-manager.mjs backup",
     "backup:list": "node scripts/backup-manager.mjs list",
     "backup:verify": "node scripts/backup-manager.mjs verify",
-    "backup:restore": "node scripts/backup-manager.mjs restore"
+    "backup:restore": "node scripts/backup-manager.mjs restore",
+    "backup:inspect": "node scripts/backup-manager.mjs inspect"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
