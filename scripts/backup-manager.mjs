@@ -338,9 +338,8 @@ export function buildRestoreSql(sqlInput){
   const groups={pragma:[],begin:[],tables:[],deletes:[],inserts:[],sequence:[],indexes:[],triggers:[],views:[],updates:[],other:[],commit:[],postPragma:[]};
   let committed=false;
   for(const item of statements){
-    if(item.kind==='PRAGMA'){if(committed||/^PRAGMA\\s+foreign_keys\\s*=\\s*ON/i.test(item.source))groups.postPragma.push(item.source);else groups.pragma.push(item.source);continue;}
-    if(item.kind==='BEGIN'){groups.begin.push(item.source);continue;}
-    if(item.kind==='COMMIT'||item.kind==='END'){groups.commit.push(item.source);committed=true;continue;}
+    if(item.kind==='PRAGMA'){if(/^PRAGMA\\s+foreign_keys\\s*=/i.test(item.source)||/^PRAGMA\\s+defer_foreign_keys\\s*=/i.test(item.source))continue;groups.pragma.push(item.source);continue;}
+    if(item.kind==='BEGIN'||item.kind==='COMMIT'||item.kind==='END'){continue;}
     if(item.kind==='CREATE TABLE'){groups.tables.push(item.source);continue;}
     if(item.kind==='DELETE FROM'){groups.deletes.push(item.source);continue;}
     if(item.kind==='INSERT INTO'){if((item.table||'').toLowerCase()==='sqlite_sequence')groups.sequence.push(item.source);else groups.inserts.push(item.source);continue;}
@@ -353,9 +352,7 @@ export function buildRestoreSql(sqlInput){
   }
   if(!groups.tables.length)throw new Error('В SQL-архиве не найдены CREATE TABLE.');
   if(groups.other.length)throw new Error('SQL-экспорт содержит неизвестные операторы; импорт не перестраивался. Запустите inspect и проверьте экспорт.');
-  if(!groups.begin.length)groups.begin.push('BEGIN TRANSACTION;');
-  if(!groups.commit.length)groups.commit.push('COMMIT;');
-  return [...groups.pragma,...groups.begin,'PRAGMA defer_foreign_keys=ON;',...groups.tables,...groups.deletes,...groups.inserts,...groups.sequence,...groups.updates,...groups.indexes,...groups.triggers,...groups.views,...groups.commit,...groups.postPragma].join('\\n\\n')+'\\n';
+  return ['PRAGMA defer_foreign_keys=ON;',...groups.pragma,...groups.tables,...groups.deletes,...groups.inserts,...groups.sequence,...groups.updates,...groups.indexes,...groups.triggers,...groups.views].join('\\n\\n')+'\\n';
 }
 async function inspectCommand(filePath) {
   if (!filePath) throw new Error('Укажите путь к .pbbackup архиву.');
