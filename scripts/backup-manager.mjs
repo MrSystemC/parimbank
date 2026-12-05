@@ -335,8 +335,7 @@ export function summarizeSqlStatements(sqlInput) {
 
 export function buildRestoreSql(sqlInput){
   const statements=splitSqlStatements(sqlInput).map((source,index)=>classifySqlStatement(source,index+1));
-  const groups={pragma:[],begin:[],tables:[],deletes:[],inserts:[],sequence:[],indexes:[],triggers:[],views:[],updates:[],other:[],commit:[],postPragma:[]};
-  let committed=false;
+  const groups={pragma:[],tables:[],deletes:[],inserts:[],sequence:[],indexes:[],triggers:[],views:[],updates:[],other:[]};
   for(const item of statements){
     if(item.kind==='PRAGMA'){if(/^PRAGMA\\s+foreign_keys\\s*=/i.test(item.source)||/^PRAGMA\\s+defer_foreign_keys\\s*=/i.test(item.source))continue;groups.pragma.push(item.source);continue;}
     if(item.kind==='BEGIN'||item.kind==='COMMIT'||item.kind==='END'){continue;}
