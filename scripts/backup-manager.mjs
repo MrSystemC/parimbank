@@ -242,11 +242,41 @@ async function verifyCommand(filePath) {
   console.log(`D1: ${result.header.databaseName} · ${result.header.databaseId}`);
   console.log(`SQL: ${result.sql.length} байт · SHA-256: ${result.header.sqlSha256}`);
 }
+export function findOversizedSqlStatements(sqlInput, limit = 100_000) {
+  const sql = Buffer.isBuffer(sqlInput) ? sqlInput.toString('utf8') : String(sqlInput);
+  const oversized = [];
+  let start = 0, single = false, double = false, backtick = false, lineComment = false, blockComment = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i], next = sql[i+1];
+    if (lineComment) { if (ch === '\\n') lineComment = false; continue; }
+    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i++; } continue; }
+    if (!single && !double && !backtick) {
+      if (ch === '-' && next === '-') { lineComment = true; i++; continue; }
+      if (ch === '/' && next === '*') { blockComment = true; i++; continue; }
+    }
+    if (single) { if (ch === "'" && next === "'") { i++; continue; } if (ch === "'") single = false; continue; }
+    if (double) { if (ch === '"' && next === '"') { i++; continue; } if (ch === '"') double = false; continue; }
+    if (backtick) { if (ch === '`' && next === '`') { i++; continue; } if (ch === '`') backtick = false; continue; }
+    if (ch === "'") { single = true; continue; }
+    if (ch === '"') { double = true; continue; }
+    if (ch === '`') { backtick = true; continue; }
+    if (ch === ';') {
+      const statement = sql.slice(start, i + 1), bytes = Buffer.byteLength(statement);
+      if (bytes > limit) oversized.push({ bytes, preview: statement.slice(0,120).replace(/\\s+/g,' ') });
+      start = i + 1;
+    }
+  }
+  const tail = sql.slice(start).trim();
+  if (tail) { const bytes=Buffer.byteLength(tail); if(bytes>limit)oversized.push({bytes,preview:tail.slice(0,120).replace(/\\s+/g,' ')}); }
+  return oversized;
+}
 async function restoreCommand(filePath, targetName, confirmed) {
   if (!filePath) throw new Error('Укажите путь к .pbbackup архиву.');
   if (confirmed !== true) throw new Error('Для восстановления обязательно добавьте --confirm-target.');
   if (!/^parimbank-restore-test(?:-[a-z0-9-]{1,32})?$/.test(targetName || '')) throw new Error('Восстановление разрешено только в отдельную БД с именем parimbank-restore-test или parimbank-restore-test-…');
   const backup = await verifyBackupFile(path.resolve(filePath));
+  const oversized = findOversizedSqlStatements(backup.sql, 100_000);
+  if (oversized.length) throw new Error(`В SQL-архиве обнаружено ${oversized.length} выражений длиннее 100 000 байт. D1 не примет такой импорт. Архив сохранён и проверен, но восстановление остановлено до записи; требуется отдельный BLOB restore через D1 bindings.`);
   const config = await getBuildConfig();
   if (backup.header.databaseId !== config.databaseId) throw new Error('Архив относится к другой исходной базе; восстановление остановлено.');
   const safeFlags = ['--experimental-auto-create=false','--experimental-provision=false',`--config=${config.configPath}`];
