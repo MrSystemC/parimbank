@@ -534,7 +534,7 @@ async function restoreCommand(filePath, targetName, confirmed) {
     const targetId = findString(info,['uuid','database_id','databaseId']);
     if (!targetId) throw new Error('Не удалось достоверно определить ID тестовой D1. Восстановление остановлено.');
     if (targetId === backup.header.databaseId) throw new Error('Целевая база совпадает с Production. Восстановление запрещено.');
-    const tables = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE '_cf_%'",...safeFlags],{json:true});
+    const tables = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name <> 'sqlite_sequence' AND substr(name,1,4) <> '_cf_'",...safeFlags],{json:true});
     const tableCount = findNumber(tables,'table_count');
     if (tableCount !== 0) throw new Error(`Тестовая база не пуста (таблиц: ${tableCount ?? 'неизвестно'}). Ничего не импортировано.`);
     tempDir = await import('node:fs/promises').then(fs=>fs.mkdtemp(path.join(tmpdir(),'parimbank-restore-')));
