@@ -144,4 +144,18 @@ nextTokenFactory=nonce=>sign(nonce);
 
 const unsafeReturn=await begin('https://evil.example');
 assert.equal(activeReturnTo,'/','External return URLs are reduced to the local home page');
+const originalFetch=globalThis.fetch;
+const originalConsoleError=console.error;
+const diagnosticLogs=[];
+console.error=(...args)=>diagnosticLogs.push(args);
+globalThis.fetch=async (input,init)=>{
+  if(String(input)==='https://oauth.telegram.org/token') throw new TypeError('fetch failed');
+  return originalFetch(input,init);
+};
+const networkFailure=await begin('/');
+await assert.rejects(()=>callback(networkFailure,'network-failure'),error=>error instanceof TypeError);
+assert.ok(diagnosticLogs.some(args=>args[1]?.stage==='fetch-token-endpoint'),'Token endpoint network failures must identify the exact failing stage');
+assert.ok(diagnosticLogs.some(args=>args[1]?.diagnostic==='fetch failed'),'Safe diagnostic should preserve a non-sensitive network error message');
+globalThis.fetch=originalFetch;
+console.error=originalConsoleError;
 console.log('PASS Telegram OIDC: PKCE/state/nonce, RS256/JWKS verification, single-use callback, safe return path, account provisioning, legacy link migration, session issuance, blocked and revoked identity guards');
