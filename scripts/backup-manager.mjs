@@ -542,9 +542,19 @@ async function restoreCommand(filePath, targetName, confirmed) {
     const restoreSql=buildRestoreSql(backup.sql);
     await writePrivate(sqlPath,restoreSql);
     runWrangler(['d1','execute',targetName,'--remote',`--file=${sqlPath}`,'--yes',...safeFlags]);
+    const schemaCheck = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE '_cf_%'",...safeFlags],{json:true});
+    const actualTables = findNumber(schemaCheck,'table_count');
+    const expectedTables = summarizeSqlStatements(backup.sql).createTableCount;
+    if (actualTables !== expectedTables) throw new Error(`Проверка восстановления не пройдена: ожидалось таблиц ${expectedTables}, найдено ${actualTables ?? 'неизвестно'}.`);
+    const foreignKeys = runWrangler(['d1','execute',targetName,'--remote','--json','--command','PRAGMA foreign_key_check',...safeFlags],{json:true});
+    const foreignKeyRows = Array.isArray(foreignKeys)
+      ? foreignKeys.flatMap(item => Array.isArray(item?.results) ? item.results : [])
+      : null;
+    if (!foreignKeyRows) throw new Error('Не удалось проверить внешние ключи после восстановления; результат не считается успешным.');
+    if (foreignKeyRows.length) throw new Error(`После восстановления обнаружено нарушений внешних ключей: ${foreignKeyRows.length}. Смотрите вывод PRAGMA foreign_key_check.`);
     const check = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT (SELECT COUNT(*) FROM users) AS users,(SELECT COUNT(*) FROM tickets) AS tickets,(SELECT COUNT(*) FROM events) AS events,(SELECT COUNT(*) FROM ledger) AS ledger_entries,(SELECT COUNT(*) FROM prize_images) AS images",...safeFlags],{json:true});
-    console.log('\\nPASS: архив восстановлен в отдельную тестовую D1.');
-    console.log(JSON.stringify(check,null,2));
+    console.log('\\nPASS: архив восстановлен в отдельную тестовую D1; таблицы и внешние ключи проверены.');
+    console.log(JSON.stringify({tableCount:actualTables,foreignKeyViolations:0,counts:check},null,2));
     console.log('Production D1 не изменялась.');
   } finally {
     if (tempDir) await rm(tempDir,{recursive:true,force:true});
