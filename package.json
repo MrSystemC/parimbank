@@ -17,7 +17,11 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test",
     "bot:start": "node bot/runner.mjs",
-    "bot:check": "node bot/test-bot.mjs"
+    "bot:check": "node bot/test-bot.mjs",
+    "backup": "node scripts/backup-manager.mjs backup",
+    "backup:list": "node scripts/backup-manager.mjs list",
+    "backup:verify": "node scripts/backup-manager.mjs verify",
+    "backup:restore": "node scripts/backup-manager.mjs restore"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
