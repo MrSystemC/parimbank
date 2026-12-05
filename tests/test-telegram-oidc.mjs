@@ -38,7 +38,7 @@ const enc=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
 const sign=async (nonce,signingKey=pair.privateKey,overrides={})=>{
  const now=Math.floor(Date.now()/1000);
  const header=enc({alg:'RS256',kid:'oidc-test-key',typ:'JWT'});
- const claims={iss:'https://oauth.telegram.org',aud:runtime.TELEGRAM_LOGIN_CLIENT_ID,sub:'9001001',iat:now,exp:now+300,nonce,name:'Test Telegram User',given_name:'Test',family_name:'Telegram',preferred_username:'test_user',picture:'https://cdn.example.test/avatar.jpg',...overrides};
+ const claims={iss:'https://oauth.telegram.org',aud:runtime.TELEGRAM_LOGIN_CLIENT_ID,sub:'1234123412341234123',id:9001001,iat:now,exp:now+300,nonce,name:'Test Telegram User',given_name:'Test',family_name:'Telegram',preferred_username:'test_user',picture:'https://cdn.example.test/avatar.jpg',...overrides};
  const payload=enc(claims),input=header+'.'+payload;
  const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signingKey,new TextEncoder().encode(input));
  return input+'.'+Buffer.from(signature).toString('base64url');
@@ -111,13 +111,17 @@ const badNonce=await begin('/');
 nextTokenFactory=nonce=>sign('wrong-nonce');
 await assert.rejects(()=>callback(badNonce,'bad-nonce'),error=>error.status===401);
 nextTokenFactory=nonce=>sign(nonce);
+const invalidTelegramId=await begin('/');
+nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{id:'not-a-telegram-id'});
+await assert.rejects(()=>callback(invalidTelegramId,'invalid-telegram-id'),error=>error.status===401);
+nextTokenFactory=nonce=>sign(nonce);
 
 await DB.batch([
  DB.prepare("INSERT INTO users (id,name,balance,role,status,is_demo,created_at) VALUES ('legacy','Legacy User',77,'user','active',0,?)").bind(Date.now()),
  DB.prepare("INSERT INTO telegram_links (id,user_id,telegram_id,username,linked_at,expires_at) VALUES ('legacy-link','legacy','9001002','legacy_user',?,?)").bind(Date.now(),Date.now()-1000)
 ]);
 const legacyAuth=await begin('/');
-nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{sub:'9001002',preferred_username:'legacy_user',name:'Legacy Telegram'});
+nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{id:9001002,preferred_username:'legacy_user',name:'Legacy Telegram'});
 await callback(legacyAuth,'legacy');
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM users WHERE id='legacy'").get().n,1);
 assert.equal(database.prepare("SELECT user_id FROM telegram_auth_identities WHERE telegram_id='9001002'").get().user_id,'legacy');
@@ -131,10 +135,10 @@ await DB.batch([
  DB.prepare("INSERT INTO telegram_auth_identities (telegram_id,user_id,created_at,last_login_at,revoked_at,revocation_reason) VALUES ('9001004','revoked',?,?,?,'admin revoked')").bind(Date.now(),Date.now(),Date.now())
 ]);
 const blockedAuth=await begin('/');
-nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{sub:'9001003'});
+nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{id:9001003});
 await assert.rejects(()=>callback(blockedAuth,'blocked'),error=>error.status===403);
 const revokedAuth=await begin('/');
-nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{sub:'9001004'});
+nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{id:9001004});
 await assert.rejects(()=>callback(revokedAuth,'revoked'),error=>error.status===403);
 nextTokenFactory=nonce=>sign(nonce);
 
