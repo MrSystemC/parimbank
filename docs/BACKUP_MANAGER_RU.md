@@ -54,7 +54,9 @@ chmod 600 "$HOME/.config/parimbank/backup.env"
 ## 2. Первая резервная копия
 
 ```bash
+set -a
 source "$HOME/.config/parimbank/backup.env"
+set +a
 npm run backup
 ```
 
