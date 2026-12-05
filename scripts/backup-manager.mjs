@@ -385,7 +385,8 @@ async function restoreCommand(filePath, targetName, confirmed) {
     if (tableCount !== 0) throw new Error(`Тестовая база не пуста (таблиц: ${tableCount ?? 'неизвестно'}). Ничего не импортировано.`);
     tempDir = await import('node:fs/promises').then(fs=>fs.mkdtemp(path.join(tmpdir(),'parimbank-restore-')));
     const sqlPath = path.join(tempDir,'restore.sql');
-    await writePrivate(sqlPath,backup.sql);
+    const restoreSql=buildRestoreSql(backup.sql);
+    await writePrivate(sqlPath,restoreSql);
     runWrangler(['d1','execute',targetName,'--remote',`--file=${sqlPath}`,'--yes',...safeFlags]);
     const check = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT (SELECT COUNT(*) FROM users) AS users,(SELECT COUNT(*) FROM tickets) AS tickets,(SELECT COUNT(*) FROM events) AS events,(SELECT COUNT(*) FROM ledger) AS ledger_entries,(SELECT COUNT(*) FROM prize_images) AS images",...safeFlags],{json:true});
     console.log('\\nPASS: архив восстановлен в отдельную тестовую D1.');
