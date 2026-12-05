@@ -287,71 +287,197 @@ export function findOversizedSqlStatements(sqlInput, limit = 100_000) {
 export function splitSqlStatements(sqlInput) {
   const sql = Buffer.isBuffer(sqlInput) ? sqlInput.toString('utf8') : String(sqlInput);
   const output = [];
-  let start=0, single=false, double=false, backtick=false, bracket=false, lineComment=false, blockComment=false;
-  let trigger=false, triggerBlock=0, caseDepth=0;
-  const isTrigger = position => /^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER\b/i.test(sql.slice(position));
+  let start = 0;
+  let single = false, double = false, backtick = false, bracket = false;
+  let lineComment = false, blockComment = false;
+  let trigger = false, triggerBlock = 0, caseDepth = 0;
+
+  const isTrigger = position =>
+    /^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER\b/i.test(sql.slice(position));
+
+  const push = end => {
+    const value = sql.slice(start, end).trim();
+    if (value) output.push(value);
+    start = end;
+    trigger = isTrigger(start);
+    triggerBlock = 0;
+    caseDepth = 0;
+  };
+
   trigger = isTrigger(0);
-  const push = end => { const value=sql.slice(start,end).trim(); if(value)output.push(value); start=end; trigger=isTrigger(start); triggerBlock=0; caseDepth=0; };
-  for(let i=0;i<sql.length;i++){
-    const ch=sql[i], next=sql[i+1];
-    if(lineComment){if(ch==='\n')lineComment=false;continue;}
-    if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;i++;}continue;}
-    if(!single&&!double&&!backtick&&!bracket){if(ch==='-'&&next==='-'){lineComment=true;i++;continue;}if(ch==='/'&&next==='*'){blockComment=true;i++;continue;}}
-    if(single){if(ch===\"'\"&&next===\"'\"){i++;continue;}if(ch===\"'\")single=false;continue;}
-    if(double){if(ch==='\"'&&next==='\"'){i++;continue;}if(ch==='\"')double=false;continue;}
-    if(backtick){if(ch.charCodeAt(0)===96&&next==='`'){i++;continue;}if(ch.charCodeAt(0)===96)backtick=false;continue;}
-    if(bracket){if(ch===']')bracket=false;continue;}
-    if(ch===\"'\"){single=true;continue;}if(ch==='\"'){double=true;continue;}if(ch.charCodeAt(0)===96){backtick=true;continue;}if(ch==='['){bracket=true;continue;}
-    if(/[A-Za-z_]/.test(ch)){let j=i+1;while(j<sql.length&&/[A-Za-z0-9_]/.test(sql[j]))j++;const word=sql.slice(i,j).toUpperCase();if(trigger){if(word==='BEGIN'&&triggerBlock===0)triggerBlock=1;else if(triggerBlock>0&&word==='CASE')caseDepth++;else if(triggerBlock>0&&word==='END'){if(caseDepth>0)caseDepth--;else triggerBlock=0;}}i=j-1;continue;}
-    if(ch===';'&&(!trigger||triggerBlock===0))push(i+1);
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql.charCodeAt(i), next = sql.charCodeAt(i + 1);
+
+    if (lineComment) { if (ch === 10) lineComment = false; continue; }
+    if (blockComment) { if (ch === 42 && next === 47) { blockComment = false; i++; } continue; }
+
+    if (!single && !double && !backtick && !bracket) {
+      if (ch === 45 && next === 45) { lineComment = true; i++; continue; }
+      if (ch === 47 && next === 42) { blockComment = true; i++; continue; }
+    }
+
+    if (single) { if (ch === 39 && next === 39) { i++; continue; } if (ch === 39) single = false; continue; }
+    if (double) { if (ch === 34 && next === 34) { i++; continue; } if (ch === 34) double = false; continue; }
+    if (backtick) { if (ch === 96 && next === 96) { i++; continue; } if (ch === 96) backtick = false; continue; }
+    if (bracket) { if (ch === 93) bracket = false; continue; }
+
+    if (ch === 39) { single = true; continue; }
+    if (ch === 34) { double = true; continue; }
+    if (ch === 96) { backtick = true; continue; }
+    if (ch === 91) { bracket = true; continue; }
+
+    const isWordStart = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+    if (isWordStart) {
+      let j = i + 1;
+      while (j < sql.length) {
+        const code = sql.charCodeAt(j);
+        if (!((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 95)) break;
+        j++;
+      }
+      const word = sql.slice(i, j).toUpperCase();
+      if (trigger) {
+        if (word === 'BEGIN' && triggerBlock === 0) triggerBlock = 1;
+        else if (triggerBlock > 0 && word === 'CASE') caseDepth++;
+        else if (triggerBlock > 0 && word === 'END') {
+          if (caseDepth > 0) caseDepth--;
+          else triggerBlock = 0;
+        }
+      }
+      i = j - 1;
+      continue;
+    }
+
+    if (ch === 59 && (!trigger || triggerBlock === 0)) push(i + 1);
   }
-  if(sql.slice(start).trim())push(sql.length);
+
+  if (sql.slice(start).trim()) push(sql.length);
   return output;
 }
 
-function classifySqlStatement(source,index){
-  const clean=source.replace(/^(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*/,'').trim();
-  const patterns=[[/^(CREATE\s+TABLE)\b/i,'CREATE TABLE'],[/^(INSERT(?:\s+OR\s+\w+)?\s+INTO)\b/i,'INSERT INTO'],[/^(CREATE\s+(?:UNIQUE\s+)?INDEX)\b/i,'CREATE INDEX'],[/^(CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER)\b/i,'CREATE TRIGGER'],[/^(CREATE\s+VIEW)\b/i,'CREATE VIEW'],[/^(PRAGMA)\b/i,'PRAGMA'],[/^(BEGIN)\b/i,'BEGIN'],[/^(COMMIT)\b/i,'COMMIT'],[/^(ROLLBACK)\b/i,'ROLLBACK'],[/^(END)\b/i,'END'],[/^(DELETE\s+FROM)\b/i,'DELETE FROM'],[/^(UPDATE)\b/i,'UPDATE']];
-  let kind='OTHER';for(const [pattern,label] of patterns){if(pattern.test(clean)){kind=label;break;}}
-  const match=/^(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT(?:\s+OR\s+\w+)?\s+INTO|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+((?:\"[^\"]+\"|\x60[^\x60]+\x60|\[[^\]]+\]|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:\"[^\"]+\"|\x60[^\x60]+\x60|\[[^\]]+\]|[A-Za-z_][\w$]*))?)/i.exec(clean);
-  const table=match?match[1].split('.').pop().replace(/^[\"\x60[]|[\"\x60\]]$/g,''):null;
-  const parents=kind==='CREATE TABLE'?[...clean.matchAll(/\bREFERENCES\s+(?:\"([^\"]+)\"|\x60([^\x60]+)\x60|\[([^\]]+)\]|([A-Za-z_][\w$]*))/gi)].map(x=>(x[1]||x[2]||x[3]||x[4]).toLowerCase()):[];
-  return {index,kind,table,parents:[...new Set(parents)],bytes:Buffer.byteLength(source),hasMainQualifier:/\bmain\s*\./i.test(clean),source};
+function classifySqlStatement(source, index) {
+  const clean = source
+    .replace(/^(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*/, '')
+    .trim();
+
+  const patterns = [
+    [/^(CREATE\s+TABLE)\b/i, 'CREATE TABLE'],
+    [/^(INSERT(?:\s+OR\s+\w+)?\s+INTO)\b/i, 'INSERT INTO'],
+    [/^(CREATE\s+(?:UNIQUE\s+)?INDEX)\b/i, 'CREATE INDEX'],
+    [/^(CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER)\b/i, 'CREATE TRIGGER'],
+    [/^(CREATE\s+VIEW)\b/i, 'CREATE VIEW'],
+    [/^(PRAGMA)\b/i, 'PRAGMA'],
+    [/^(BEGIN)\b/i, 'BEGIN'],
+    [/^(COMMIT)\b/i, 'COMMIT'],
+    [/^(ROLLBACK)\b/i, 'ROLLBACK'],
+    [/^(END)\b/i, 'END'],
+    [/^(DELETE\s+FROM)\b/i, 'DELETE FROM'],
+    [/^(UPDATE)\b/i, 'UPDATE'],
+  ];
+
+  let kind = 'OTHER';
+  for (const [pattern, label] of patterns) {
+    if (pattern.test(clean)) { kind = label; break; }
+  }
+
+  const identifier = '(?:"[^"]+"|\\x60[^\\x60]+\\x60|\\[[^\\]]+\\]|[A-Za-z_][\\w$]*)';
+  const tablePattern = new RegExp(
+    '^(?:CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|DELETE\\s+FROM|DROP\\s+TABLE(?:\\s+IF\\s+EXISTS)?)\\s+(' +
+    identifier + '(?:\\s*\\.\\s*' + identifier + ')?)',
+    'i',
+  );
+  const match = tablePattern.exec(clean);
+  const table = match
+    ? match[1].split('.').pop().replace(/^[\x22\x60\x5B]|[\x22\x60\x5D]$/g, '')
+    : null;
+
+  const parents = kind === 'CREATE TABLE'
+    ? [...clean.matchAll(/\bREFERENCES\s+(?:"([^"]+)"|\x60([^\x60]+)\x60|\[([^\]]+)\]|([A-Za-z_][\w$]*))/gi)]
+        .map(item => (item[1] || item[2] || item[3] || item[4]).toLowerCase())
+    : [];
+
+  return {
+    index, kind, table, parents: [...new Set(parents)],
+    bytes: Buffer.byteLength(source),
+    hasMainQualifier: /\bmain\s*\./i.test(clean),
+    source,
+  };
 }
 
 export function summarizeSqlStatements(sqlInput) {
-  const statements=splitSqlStatements(sqlInput).map((source,index)=>classifySqlStatement(source,index+1));
-  const created=new Set(),tableParents=new Map(),orderErrors=[],foreignKeyOrderErrors=[],createTableOrder=[],insertTableOrder=[];
-  for(const item of statements){
-    if(item.kind==='CREATE TABLE'&&item.table){created.add(item.table.toLowerCase());tableParents.set(item.table.toLowerCase(),item.parents);createTableOrder.push(item.table);}
-    if(item.kind==='INSERT INTO'&&item.table){
-      if(!insertTableOrder.includes(item.table))insertTableOrder.push(item.table);
-      if(item.table.toLowerCase()!=='sqlite_sequence'&&!created.has(item.table.toLowerCase()))orderErrors.push({index:item.index,table:item.table,issue:'INSERT_BEFORE_CREATE'});
-      for(const parent of tableParents.get(item.table.toLowerCase())||[])if(parent!==item.table.toLowerCase()&&!created.has(parent))foreignKeyOrderErrors.push({index:item.index,table:item.table,parent,issue:'INSERT_BEFORE_PARENT_CREATE'});
+  const statements = splitSqlStatements(sqlInput).map((source, index) => classifySqlStatement(source, index + 1));
+  const created = new Set(), tableParents = new Map();
+  const orderErrors = [], foreignKeyOrderErrors = [], createTableOrder = [], insertTableOrder = [];
+
+  for (const item of statements) {
+    if (item.kind === 'CREATE TABLE' && item.table) {
+      created.add(item.table.toLowerCase());
+      tableParents.set(item.table.toLowerCase(), item.parents);
+      createTableOrder.push(item.table);
+    }
+    if (item.kind === 'INSERT INTO' && item.table) {
+      if (!insertTableOrder.includes(item.table)) insertTableOrder.push(item.table);
+      if (item.table.toLowerCase() !== 'sqlite_sequence' && !created.has(item.table.toLowerCase())) {
+        orderErrors.push({ index: item.index, table: item.table, issue: 'INSERT_BEFORE_CREATE' });
+      }
+      for (const parent of tableParents.get(item.table.toLowerCase()) || []) {
+        if (parent !== item.table.toLowerCase() && !created.has(parent)) {
+          foreignKeyOrderErrors.push({ index: item.index, table: item.table, parent, issue: 'INSERT_BEFORE_PARENT_CREATE' });
+        }
+      }
     }
   }
-  return {statementCount:statements.length,createTableCount:createTableOrder.length,insertCount:statements.filter(x=>x.kind==='INSERT INTO').length,createTableOrder,insertTableOrder,foreignKeyOrderErrors:foreignKeyOrderErrors.slice(0,100),transactionStatements:statements.filter(x=>['BEGIN','COMMIT','END','ROLLBACK'].includes(x.kind)).map(x=>({index:x.index,kind:x.kind})),mainQualifiedStatements:statements.filter(x=>x.hasMainQualifier).map(x=>x.index),orderErrors,statements:statements.slice(0,100).map(({index,kind,table,parents,bytes,hasMainQualifier})=>({index,kind,table,parents,bytes,hasMainQualifier}))};
+
+  return {
+    statementCount: statements.length,
+    createTableCount: createTableOrder.length,
+    insertCount: statements.filter(item => item.kind === 'INSERT INTO').length,
+    createTableOrder,
+    insertTableOrder,
+    foreignKeyOrderErrors: foreignKeyOrderErrors.slice(0, 100),
+    transactionStatements: statements
+      .filter(item => ['BEGIN', 'COMMIT', 'END', 'ROLLBACK'].includes(item.kind))
+      .map(item => ({ index: item.index, kind: item.kind })),
+    mainQualifiedStatements: statements.filter(item => item.hasMainQualifier).map(item => item.index),
+    orderErrors,
+    statements: statements.slice(0, 100).map(({ index, kind, table, parents, bytes, hasMainQualifier }) =>
+      ({ index, kind, table, parents, bytes, hasMainQualifier })),
+  };
 }
 
-export function buildRestoreSql(sqlInput){
-  const statements=splitSqlStatements(sqlInput).map((source,index)=>classifySqlStatement(source,index+1));
-  const groups={pragma:[],tables:[],deletes:[],inserts:[],sequence:[],indexes:[],triggers:[],views:[],updates:[],other:[]};
-  for(const item of statements){
-    if(item.kind==='PRAGMA'){if(/^PRAGMA\s+foreign_keys\s*=/i.test(item.source)||/^PRAGMA\s+defer_foreign_keys\s*=/i.test(item.source))continue;groups.pragma.push(item.source);continue;}
-    if(item.kind==='BEGIN'||item.kind==='COMMIT'||item.kind==='END'){continue;}
-    if(item.kind==='CREATE TABLE'){groups.tables.push(item.source);continue;}
-    if(item.kind==='DELETE FROM'){groups.deletes.push(item.source);continue;}
-    if(item.kind==='INSERT INTO'){if((item.table||'').toLowerCase()==='sqlite_sequence')groups.sequence.push(item.source);else groups.inserts.push(item.source);continue;}
-    if(item.kind==='CREATE INDEX'){groups.indexes.push(item.source);continue;}
-    if(item.kind==='CREATE TRIGGER'){groups.triggers.push(item.source);continue;}
-    if(item.kind==='CREATE VIEW'){groups.views.push(item.source);continue;}
-    if(item.kind==='UPDATE'){groups.updates.push(item.source);continue;}
-    if(item.kind==='ROLLBACK')throw new Error('SQL-экспорт содержит ROLLBACK; безопасная перестройка импорта невозможна.');
+export function buildRestoreSql(sqlInput) {
+  const statements = splitSqlStatements(sqlInput).map((source, index) => classifySqlStatement(source, index + 1));
+  const groups = { pragma: [], tables: [], deletes: [], inserts: [], sequence: [], indexes: [], triggers: [], views: [], updates: [], other: [] };
+
+  for (const item of statements) {
+    if (item.kind === 'PRAGMA') {
+      if (/^PRAGMA\s+foreign_keys\s*=/i.test(item.source) || /^PRAGMA\s+defer_foreign_keys\s*=/i.test(item.source)) continue;
+      groups.pragma.push(item.source);
+      continue;
+    }
+    if (['BEGIN', 'COMMIT', 'END'].includes(item.kind)) continue;
+    if (item.kind === 'CREATE TABLE') { groups.tables.push(item.source); continue; }
+    if (item.kind === 'DELETE FROM') { groups.deletes.push(item.source); continue; }
+    if (item.kind === 'INSERT INTO') {
+      if ((item.table || '').toLowerCase() === 'sqlite_sequence') groups.sequence.push(item.source);
+      else groups.inserts.push(item.source);
+      continue;
+    }
+    if (item.kind === 'CREATE INDEX') { groups.indexes.push(item.source); continue; }
+    if (item.kind === 'CREATE TRIGGER') { groups.triggers.push(item.source); continue; }
+    if (item.kind === 'CREATE VIEW') { groups.views.push(item.source); continue; }
+    if (item.kind === 'UPDATE') { groups.updates.push(item.source); continue; }
+    if (item.kind === 'ROLLBACK') throw new Error('SQL-экспорт содержит ROLLBACK; безопасная перестройка импорта невозможна.');
     groups.other.push(item.source);
   }
-  if(!groups.tables.length)throw new Error('В SQL-архиве не найдены CREATE TABLE.');
-  if(groups.other.length)throw new Error('SQL-экспорт содержит неизвестные операторы; импорт не перестраивался. Запустите inspect и проверьте экспорт.');
-  return ['PRAGMA defer_foreign_keys=ON;',...groups.pragma,...groups.tables,...groups.deletes,...groups.inserts,...groups.sequence,...groups.updates,...groups.indexes,...groups.triggers,...groups.views].join('\n\n')+'\n';
+
+  if (!groups.tables.length) throw new Error('В SQL-архиве не найдены CREATE TABLE.');
+  if (groups.other.length) throw new Error('SQL-экспорт содержит неизвестные операторы; импорт не перестраивался. Запустите inspect и проверьте экспорт.');
+
+  return [
+    'PRAGMA defer_foreign_keys=ON;',
+    ...groups.pragma, ...groups.tables, ...groups.deletes, ...groups.inserts,
+    ...groups.sequence, ...groups.updates, ...groups.indexes, ...groups.triggers, ...groups.views,
+  ].join('\n\n') + '\n';
 }
 async function inspectCommand(filePath) {
   if (!filePath) throw new Error('Укажите путь к .pbbackup архиву.');
