@@ -35,8 +35,11 @@ node -e "const fs=require('node:fs');fs.copyFileSync('config/env.example','.dev.
 | Изображения | Хранятся в D1 как BLOB; отдельная привязка объектного хранилища не нужна |
 | `TELEGRAM_BOT_USERNAME` | Необязательное имя подключаемого бота без `@` |
 | `TELEGRAM_BRIDGE_SECRET` | Необязательный серверный секрет Telegram bridge; при подключении должен совпасть с процессом бота |
+| `TELEGRAM_LOGIN_CLIENT_ID` | Необязательный OIDC Client ID из BotFather → Login Widget |
+| `TELEGRAM_LOGIN_CLIENT_SECRET` | Необязательный OIDC Client Secret; только Secret/runtime secret, не записывать в Git |
+| `TELEGRAM_LOGIN_REDIRECT_URI` | Точный HTTPS callback URI Telegram OIDC |
 
-Привязка D1 объявлена в `.openai/hosting.json`; локально её создаёт эмулятор. Не вставляйте ключи Cloudflare, пароль или идентификатор пользователя вместо этих привязок.
+Привязка D1 объявлена в `.openai/hosting.json`; локально её создаёт эмулятор. Не вставляйте ключи Cloudflare, пароль или идентификатор пользователя вместо этих привязок. Настройка входа через Telegram OIDC, регистрация callback в BotFather и проверка аккаунтов описаны в [TELEGRAM_LOGIN_RU.md](TELEGRAM_LOGIN_RU.md).
 
 ## 3. Сборка и создание локальной базы
 
