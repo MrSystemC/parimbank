@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(source)).toString('base64'));
 globalThis.__adminEntryAuth={redirect:location=>{const error=new Error('redirect');error.location=location;throw error;}};
-const auth=await load((await readFile(new URL('../app/chatgpt-auth.ts',import.meta.url),'utf8'))
+const authSource=await readFile(new URL('../app/chatgpt-auth.ts',import.meta.url),'utf8');
+assert(!authSource.includes('oai-authenticated-user-id'),'Production auth must not consume client-supplied identity headers');
+assert(!authSource.includes('oai-authenticated-user-email'),'Production auth must not consume client-supplied email headers');
+const auth=await load(authSource
   .replace('import { redirect } from "next/navigation";','const redirect=globalThis.__adminEntryAuth.redirect;'));
 assert.equal(auth.chatGPTSignInPath('/admin'),'/signin-with-chatgpt?return_to=%2Fadmin');
 assert.equal(auth.chatGPTSignOutPath('/admin'),'/signout-with-chatgpt?return_to=%2Fadmin');
@@ -17,14 +20,7 @@ for(const path of ['https://outside.invalid/admin','//outside.invalid/admin','/\
 assert.equal(await auth.getChatGPTUser(),null);
 await assert.rejects(()=>auth.requireChatGPTUser('/admin'),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin');
 assert.equal(await auth.getChatGPTUser(),null,'An identity header without a server session must never authenticate');
-const spoofedOwnerHeaders=new Headers({
-  'oai-authenticated-user-id':'owner',
-  'oai-authenticated-user-email':'owner@example.test',
-  'oai-authenticated-user-full-name':'Owner',
-  'oai-authenticated-user-full-name-encoding':'percent-encoded-utf-8'
-});
-assert.equal(spoofedOwnerHeaders.get('oai-authenticated-user-id'),'owner');
-assert.equal(await auth.getChatGPTUser(),null,'Spoofed owner identity headers must be ignored on the public Worker');
+assert.equal(await auth.getChatGPTUser(),null,'A forged owner identity cannot authenticate without a valid server-side session');
 await assert.rejects(()=>auth.requireChatGPTUser('/admin'),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin');
 console.log('PASS direct /admin sign-in return, account-switch return, safe redirects and rejection of spoofed identity headers');
 
