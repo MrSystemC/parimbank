@@ -311,15 +311,29 @@ export function summarizeSqlStatements(sqlInput) {
     if(ch===';')add(i+1);
   }
   if(sql.slice(start).trim())add(sql.length);
-  const created = new Set(), orderErrors = [];
+  const created = new Set(), tableParents = new Map(), orderErrors = [], foreignKeyOrderErrors = [];
+  const createTableOrder = statements.filter(x => x.kind === 'CREATE TABLE' && x.table).map(x => x.table);
+  const insertTableOrder = [];
   for (const item of statements) {
-    if (item.kind === 'CREATE TABLE' && item.table) created.add(item.table.toLowerCase());
-    if (item.kind.startsWith('INSERT') && item.table && !created.has(item.table.toLowerCase())) orderErrors.push({ index:item.index, table:item.table, issue:'INSERT_BEFORE_CREATE' });
+    if (item.kind === 'CREATE TABLE' && item.table) {
+      created.add(item.table.toLowerCase());
+      tableParents.set(item.table.toLowerCase(), item.parents || []);
+    }
+    if (item.kind.startsWith('INSERT') && item.table) {
+      if (!insertTableOrder.includes(item.table)) insertTableOrder.push(item.table);
+      if (item.table.toLowerCase() !== 'sqlite_sequence' && !created.has(item.table.toLowerCase())) orderErrors.push({ index:item.index, table:item.table, issue:'INSERT_BEFORE_CREATE' });
+      for (const parent of tableParents.get(item.table.toLowerCase()) || []) {
+        if (parent !== item.table.toLowerCase() && !created.has(parent)) foreignKeyOrderErrors.push({ index:item.index, table:item.table, parent, issue:'INSERT_BEFORE_PARENT_CREATE' });
+      }
+    }
   }
   return {
     statementCount: statements.length,
-    createTableCount: statements.filter(x=>x.kind==='CREATE TABLE').length,
+    createTableCount: createTableOrder.length,
     insertCount: statements.filter(x=>x.kind.startsWith('INSERT')).length,
+    createTableOrder,
+    insertTableOrder,
+    foreignKeyOrderErrors: foreignKeyOrderErrors.slice(0,100),
     transactionStatements: statements.filter(x=>['BEGIN','COMMIT','END','ROLLBACK'].includes(x.kind)).map(x=>({index:x.index,kind:x.kind})),
     mainQualifiedStatements: statements.filter(x=>x.hasMainQualifier).map(x=>x.index),
     orderErrors,
