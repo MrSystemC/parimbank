@@ -12,12 +12,12 @@ Backup Manager создаёт локальные зашифрованные SQL-
 
 ## 1. Подготовка
 
-Сначала соберите текущий проект:
+Backup Manager использует отдельный временный Wrangler config и не берёт D1 ID из сборки сайта. Это важно: локальная сборка может содержать placeholder `site-creator-d1`, который нельзя использовать для Production резервирования.
 
-```bash
-cd /data/data/com.termux/files/home/ParIMBA-production-src
-npm run build
-```
+Подтверждённая Production D1:
+- Имя: `parimbank-production`
+- ID: `adae3cbe-0796-4307-84cb-ffee17f69811`
+- Jurisdiction: `eu`
 
 Создайте локальную папку конфигурации и парольную фразу:
 
@@ -37,6 +37,8 @@ nano "$HOME/.config/parimbank/backup.env"
 
 ```bash
 PARIMBANK_BACKUP_PASSPHRASE='ВСТАВЬТЕ_СЮДА_СГЕНЕРИРОВАННУЮ_ФРАЗУ'
+PARIMBANK_D1_DATABASE_NAME='parimbank-production'
+PARIMBANK_D1_DATABASE_ID='adae3cbe-0796-4307-84cb-ffee17f69811'
 # Необязательно: отдельная папка, если доступна память телефона.
 # PARIMBANK_BACKUP_DIR='/sdcard/ParIMBANK-backups'
 ```
@@ -61,12 +63,13 @@ npm run backup
 ```
 
 Скрипт:
-1. Проверяет собранную конфигурацию и ID Production D1.
-2. Экспортирует полную базу через `wrangler d1 export --remote`.
-3. Сжимает и шифрует SQL.
-4. Записывает файл .pbbackup и манифест .pbbackup.json с правами владельца.
-5. Самостоятельно проверяет SHA-256, расшифровку и gzip.
-6. Удаляет только собственные архивы старше 30 дней.
+1. Проверяет точное имя и UUID Production D1.
+2. Создаёт отдельный временный Wrangler config с привязкой к `parimbank-production` в EU; placeholder сборки сайта не используется.
+3. Экспортирует полную базу через `wrangler d1 export --remote`.
+4. Сжимает и шифрует SQL.
+5. Записывает файл .pbbackup и манифест .pbbackup.json с правами владельца.
+6. Самостоятельно проверяет SHA-256, расшифровку и gzip.
+7. Удаляет временный конфиг и SQL, затем удаляет только собственные архивы старше 30 дней.
 
 Экспорт D1 блокирует другие запросы к этой базе на время выполнения. Делайте резервирование в спокойное время, например ночью. Не запускайте несколько экспортов одновременно.
 
