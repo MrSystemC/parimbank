@@ -122,6 +122,7 @@ bash scripts/backup-daily.sh
 Для ежедневного запуска в Debian/Termux можно использовать cron:
 
 ```bash
+mkdir -p "$HOME/ParIMBANK-backups"
 apt update
 apt install -y cron
 crontab -e
