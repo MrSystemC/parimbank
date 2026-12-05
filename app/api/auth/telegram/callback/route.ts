@@ -8,6 +8,6 @@ export async function GET(request: Request) {
   } catch (error) {
     const url = new URL('/login', request.url);
     url.searchParams.set('telegram', error instanceof AuthError && error.status === 503 ? 'setup' : 'failed');
-    const response = Response.redirect(url.toString(), 303); response.headers.set('Cache-Control','no-store'); response.headers.append('Set-Cookie','parimbank_telegram_state=; Path=/api/auth/telegram/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax'); return response;
+    return new Response(null,{status:303,headers:{Location:url.toString(),'Cache-Control':'no-store','Set-Cookie':'parimbank_telegram_state=; Path=/api/auth/telegram/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax'}});
   }
 }
