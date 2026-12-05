@@ -32,6 +32,8 @@ assert.equal(sqlOrder.insertCount,1);
 assert.equal(sqlOrder.orderErrors.length,0,'Schema must precede its data statements');
 const badSqlOrder=summarizeSqlStatements("INSERT INTO users VALUES('1'); CREATE TABLE users(id TEXT);");
 assert.deepEqual(badSqlOrder.orderErrors,[{index:1,table:'users',issue:'INSERT_BEFORE_CREATE'}]);
+const fkOrder=summarizeSqlStatements("CREATE TABLE child(id TEXT, owner_id TEXT REFERENCES users(id)); INSERT INTO child VALUES('c','u'); CREATE TABLE users(id TEXT);");
+assert.deepEqual(fkOrder.foreignKeyOrderErrors,[{index:2,table:'child',parent:'users',issue:'INSERT_BEFORE_PARENT_CREATE'}]);
 assert.equal(summarizeSqlStatements("CREATE TABLE users(id TEXT); INSERT INTO main.users VALUES('1');").mainQualifiedStatements.length,1);
 
 const directory=await mkdtemp(path.join(os.tmpdir(),'parimbank-backup-test-'));
