@@ -290,18 +290,18 @@ export function summarizeSqlStatements(sqlInput) {
   let start = 0, single = false, double = false, backtick = false, lineComment = false, blockComment = false;
   const add = (end) => {
     const source = sql.slice(start, end).trim();
-    if (!source) { start = end + 1; return; }
-    const clean = source.replace(/^(?:(?:--[^\\n]*(?:\\n|$))|(?:\\/\\*[\\s\\S]*?\\*\\/\\s*))*/,'').trim();
-    const kind = (/^(CREATE\\s+TABLE)\\b/i.exec(clean)?.[1] || /^(INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO)\\b/i.exec(clean)?.[1] || /^(CREATE\\s+(?:UNIQUE\\s+)?INDEX)\\b/i.exec(clean)?.[1] || /^(CREATE\\s+TRIGGER)\\b/i.exec(clean)?.[1] || /^(CREATE\\s+VIEW)\\b/i.exec(clean)?.[1] || /^(PRAGMA)\\b/i.exec(clean)?.[1] || /^(BEGIN|COMMIT|END|ROLLBACK)\\b/i.exec(clean)?.[1] || /^(DROP\\s+TABLE)\\b/i.exec(clean)?.[1] || 'OTHER').toUpperCase().replace(/\\s+/g,' ');
+    if (!source) { start = end; return; }
+    const clean = source.replace(/^(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*/,'').trim();
+    const kind = (/^(CREATE\s+TABLE)\b/i.exec(clean)?.[1] || /^(INSERT(?:\s+OR\s+\w+)?\s+INTO)\b/i.exec(clean)?.[1] || /^(CREATE\s+(?:UNIQUE\s+)?INDEX)\b/i.exec(clean)?.[1] || /^(CREATE\s+TRIGGER)\b/i.exec(clean)?.[1] || /^(CREATE\s+VIEW)\b/i.exec(clean)?.[1] || /^(PRAGMA)\b/i.exec(clean)?.[1] || /^(BEGIN|COMMIT|END|ROLLBACK)\b/i.exec(clean)?.[1] || /^(DROP\s+TABLE)\b/i.exec(clean)?.[1] || 'OTHER').toUpperCase().replace(/\s+/g,' ');
     let table = null;
-    const match = /^(?:CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|DROP\\s+TABLE(?:\\s+IF\\s+EXISTS)?)\\s+((?:"[^"]+"|\`[^\`]+\`|\\[[^\\]]+\\]|[A-Za-z_][\\w$]*)(?:\\s*\\.\\s*(?:"[^"]+"|\`[^\`]+\`|\\[[^\\]]+\\]|[A-Za-z_][\\w$]*))?)/i.exec(clean);
+    const match = /^(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT(?:\s+OR\s+\w+)?\s+INTO|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+((?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|[A-Za-z_][\w$]*))?)/i.exec(clean);
     if (match) table = match[1].split('.').pop().replace(/^["\`[]|["\`\]]$/g,'');
-    statements.push({ index: statements.length + 1, kind, table, bytes: Buffer.byteLength(source), hasMainQualifier: /\\bmain\\s*\\./i.test(clean) });
+    statements.push({ index: statements.length + 1, kind, table, bytes: Buffer.byteLength(source), hasMainQualifier: /\bmain\s*\./i.test(clean) });
     start = end + 1;
   };
   for (let i = 0; i < sql.length; i++) {
     const ch=sql[i], next=sql[i+1];
-    if(lineComment){if(ch==='\\n')lineComment=false;continue;}
+    if(lineComment){if(ch==='\n')lineComment=false;continue;}
     if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;i++;}continue;}
     if(!single&&!double&&!backtick){if(ch==='-'&&next==='-'){lineComment=true;i++;continue;}if(ch==='/'&&next==='*'){blockComment=true;i++;continue;}}
     if(single){if(ch==="'"&&next==="'"){i++;continue;}if(ch==="'")single=false;continue;}
