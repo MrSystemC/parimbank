@@ -447,6 +447,9 @@ export function summarizeSqlStatements(sqlInput) {
 export function buildRestoreSql(sqlInput) {
   const statements = splitSqlStatements(sqlInput).map((source, index) => classifySqlStatement(source, index + 1));
   const groups = { pragma: [], tables: [], deletes: [], inserts: [], sequence: [], indexes: [], triggers: [], views: [], updates: [], other: [] };
+  const tableParents = new Map();
+  const insertsByTable = new Map();
+  const insertTableOrder = [];
 
   for (const item of statements) {
     if (item.kind === 'PRAGMA') {
@@ -455,11 +458,20 @@ export function buildRestoreSql(sqlInput) {
       continue;
     }
     if (['BEGIN', 'COMMIT', 'END'].includes(item.kind)) continue;
-    if (item.kind === 'CREATE TABLE') { groups.tables.push(item.source); continue; }
+    if (item.kind === 'CREATE TABLE') {
+      groups.tables.push(item.source);
+      if (item.table) tableParents.set(item.table.toLowerCase(), (item.parents || []).filter(parent => parent !== item.table.toLowerCase()));
+      continue;
+    }
     if (item.kind === 'DELETE FROM') { groups.deletes.push(item.source); continue; }
     if (item.kind === 'INSERT INTO') {
       if ((item.table || '').toLowerCase() === 'sqlite_sequence') groups.sequence.push(item.source);
-      else groups.inserts.push(item.source);
+      else {
+        const table = (item.table || '').toLowerCase();
+        if (!table) throw new Error('Не удалось определить таблицу в INSERT; восстановление остановлено.');
+        if (!insertsByTable.has(table)) { insertsByTable.set(table, []); insertTableOrder.push(table); }
+        insertsByTable.get(table).push(item.source);
+      }
       continue;
     }
     if (item.kind === 'CREATE INDEX') { groups.indexes.push(item.source); continue; }
@@ -473,9 +485,29 @@ export function buildRestoreSql(sqlInput) {
   if (!groups.tables.length) throw new Error('В SQL-архиве не найдены CREATE TABLE.');
   if (groups.other.length) throw new Error('SQL-экспорт содержит неизвестные операторы; импорт не перестраивался. Запустите inspect и проверьте экспорт.');
 
+  // Build a stable parent-first order for data INSERTs. D1 import may enforce
+  // foreign keys at the end of each statement/batch despite deferred-FK pragmas.
+  const visiting = new Set();
+  const visited = new Set();
+  const sortedInsertTables = [];
+  const visit = table => {
+    if (visited.has(table)) return;
+    if (visiting.has(table)) throw new Error(`Обнаружен циклический внешний ключ между таблицами (${table}); безопасный порядок восстановления не определён.`);
+    visiting.add(table);
+    for (const parent of tableParents.get(table) || []) {
+      if (!tableParents.has(parent)) throw new Error(`Таблица ${table} ссылается на отсутствующую таблицу ${parent}; восстановление остановлено.`);
+      visit(parent);
+    }
+    visiting.delete(table);
+    visited.add(table);
+    if (insertsByTable.has(table)) sortedInsertTables.push(table);
+  };
+  for (const table of insertTableOrder) visit(table);
+  const orderedInserts = sortedInsertTables.flatMap(table => insertsByTable.get(table));
+
   return [
     'PRAGMA defer_foreign_keys=ON;',
-    ...groups.pragma, ...groups.tables, ...groups.deletes, ...groups.inserts,
+    ...groups.pragma, ...groups.tables, ...groups.deletes, ...orderedInserts,
     ...groups.sequence, ...groups.updates, ...groups.indexes, ...groups.triggers, ...groups.views,
   ].join('\n\n') + '\n';
 }
