@@ -41,6 +41,8 @@ export default function RegisterPage() {
     <div className="auth-eyebrow">Новый участник</div>
     <h1>Создайте свой доступ.</h1>
     <p>Регистрация открывает личный кабинет участника. Баланс начинается с нуля, а монеты выдаёт администрация по запросу.</p>
+    <a className="auth-telegram" href={`/api/auth/telegram/start?return_to=${encodeURIComponent(returnPath())}`}><span className="auth-telegram-icon">✈</span>Зарегистрироваться через Telegram</a>
+    <div className="auth-divider"><span>или создать логин и пароль</span></div>
     <form className="auth-form" onSubmit={submit}>
       <label>Имя участника<input required maxLength={80} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Как к вам обращаться" /></label>
       <label>Логин<input required minLength={3} maxLength={32} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="латиница или кириллица" /><small>От 3 до 32 символов. Логин используется для входа.</small></label>

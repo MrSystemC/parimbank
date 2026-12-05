@@ -63,7 +63,7 @@ async function context():Promise<Context> {
   }
   const owner=await db.prepare("SELECT value FROM app_meta WHERE key='admin_user_id'").first<Row>();
   const invitedEmails=new Set((env.APP_ADMIN_EMAILS||'').split(/[,;\n]/).map(email=>email.trim().toLowerCase()).filter(Boolean));
-  if(!matchesOwner && owner?.value!==identity.userId && invitedEmails.has(identity.email.trim().toLowerCase())) {
+  if(!matchesOwner && owner?.value!==identity.userId && invitedEmails.has(identity.email?.trim().toLowerCase() || '')) {
     // A verified invitation grants the initial role once; subsequent role decisions remain effective.
     const marker=`invited_admin_granted:${identity.userId}`;
     await db.batch([

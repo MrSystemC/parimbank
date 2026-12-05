@@ -19,3 +19,9 @@
 .auth-links a{color:#caff45;text-decoration:none}.auth-links a:hover{text-decoration:underline}.auth-muted{color:#83909b}
 .auth-status{padding:15px;border:1px dashed #3c4b54;color:#aebbbf;border-radius:9px;font-size:12px}
 @media(max-width:520px){.auth-card{padding:25px 21px}.auth-card h1{font-size:29px}.auth-links{flex-direction:column}}
+
+.auth-telegram{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 14px;border:1px solid #365c7a;border-radius:9px;background:#162b3b;color:#eaf5ff;text-decoration:none;font-size:13px;font-weight:750;transition:background .15s,border-color .15s}
+.auth-telegram:hover{background:#1d3b52;border-color:#4e91c4}
+.auth-telegram-icon{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#2aabee;color:#fff;font-size:14px}
+.auth-divider{display:flex;align-items:center;gap:12px;color:#75838d;font-size:10px;margin:14px 0}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;flex:1;background:#29343c}

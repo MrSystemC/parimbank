@@ -13,7 +13,7 @@ export type SupportThread = {
   id:string; userId:string; userName:string; subject:string; eventId:string|null; eventTitle:string|null;
   status:'open'|'in_progress'|'resolved'; priority:'normal'|'high'; unreadCount:number; createdAt:string; updatedAt:string; messages:SupportMessage[]; hasEarlierMessages:boolean; historyCursor:string|null;
 };
-export type AdminUser = {id:string;name:string;balance:number;role:UserRole;status:'active'|'blocked';createdAt:string;ticketCount:number;eventCount:number};
+export type AdminUser = {id:string;name:string;balance:number;role:UserRole;status:'active'|'blocked';createdAt:string;ticketCount:number;eventCount:number;username?:string|null;email?:string|null;telegramId?:string|null;hasPassword?:boolean;activeSessions?:number;telegramLinked?:boolean};
 export type AppState = {
   user:{id:string;name:string;balance:number;isAdmin:boolean;isOwner:boolean;role:UserRole;status:'active'|'blocked'};
   events:AppEvent[]; categories:string[]; requests:CoinRequest[];

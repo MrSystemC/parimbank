@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 export type ChatGPTUser = {
   userId: string;
   displayName: string;
-  email: string;
+  email: string | null;
   fullName: string | null;
 };
 
