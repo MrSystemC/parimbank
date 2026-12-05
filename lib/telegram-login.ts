@@ -227,9 +227,10 @@ async function resolveTelegramUser(profile: TelegramProfile): Promise<string> {
 
 export async function finishTelegramLogin(request: Request): Promise<Response> {
   const url = new URL(request.url), code = url.searchParams.get('code'), state = url.searchParams.get('state');
-  if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
-  if (!code || code.length > 4096 || !state) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
+  if (!state) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
   const saved = await consumeState(state);
+  if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
+  if (!code || code.length > 4096) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
   const token = await exchangeCode(code, String(saved.code_verifier));
   const profile = await verifyIdToken(token, String(saved.nonce));
   const userId = await resolveTelegramUser(profile);
