@@ -10,6 +10,7 @@ type RuntimeEnv = {
 type Row = Record<string, unknown>;
 type TelegramProfile = { id: string; username: string | null; firstName: string; lastName: string; photoUrl: string | null };
 const STATE_TTL = 10 * 60_000;
+const STATE_COOKIE = 'parimbank_telegram_state';
 const LINK_TTL = 30 * 24 * 60 * 60_000;
 const encoder = new TextEncoder();
 let jwksCache: { expiresAt: number; keys: JsonWebKey[] } | null = null;
@@ -37,6 +38,25 @@ async function sha256(value: string): Promise<Uint8Array> {
 }
 async function hashHex(value: string): Promise<string> {
   return [...await sha256(value)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+function cookieValue(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie') || '';
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0 || part.slice(0,index).trim() !== name) continue;
+    return part.slice(index+1).trim();
+  }
+  return null;
+}
+function sameSecret(a: string | null, b: string): boolean {
+  if (!a) return false;
+  const left=encoder.encode(a),right=encoder.encode(b);
+  if(left.length!==right.length)return false;
+  let diff=0;for(let i=0;i<left.length;i++)diff|=left[i]^right[i];
+  return diff===0;
+}
+function clearStateCookie(): string {
+  return `${STATE_COOKIE}=; Path=/api/auth/telegram/callback; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 }
 function safeReturnTo(value: string | null): string {
   if (!value || !value.startsWith('/') || value.startsWith('//')) return '/';
@@ -83,7 +103,7 @@ export async function beginTelegramLogin(request: Request): Promise<Response> {
   url.searchParams.set('nonce', nonce);
   url.searchParams.set('code_challenge', challenge);
   url.searchParams.set('code_challenge_method', 'S256');
-  return Response.redirect(url.toString(), 302);
+  return new Response(null, { status: 302, headers: { Location: url.toString(), 'Cache-Control': 'no-store', 'Set-Cookie': `${STATE_COOKIE}=${state}; Path=/api/auth/telegram/callback; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
 }
 
 async function consumeState(state: string): Promise<Row> {
@@ -227,7 +247,7 @@ async function resolveTelegramUser(profile: TelegramProfile): Promise<string> {
 
 export async function finishTelegramLogin(request: Request): Promise<Response> {
   const url = new URL(request.url), code = url.searchParams.get('code'), state = url.searchParams.get('state');
-  if (!state) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
+  if (!state || !sameSecret(cookieValue(request, STATE_COOKIE), state)) throw new AuthError('Сессия входа Telegram не совпадает с браузером. Начните вход заново.', 400);
   const saved = await consumeState(state);
   if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
   if (!code || code.length > 4096) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
@@ -239,5 +259,5 @@ export async function finishTelegramLogin(request: Request): Promise<Response> {
   if (!status || status.status !== 'active') throw new AuthError('Аккаунт ограничен. Вход недоступен.', 403);
   await createAuthSession(userId);
   const redirectUri = new URL(String(saved.return_to), url.origin);
-  return Response.redirect(redirectUri.toString(), 303);
+  return new Response(null, { status: 303, headers: { Location: redirectUri.toString(), 'Cache-Control': 'no-store', 'Set-Cookie': clearStateCookie() } });
 }
