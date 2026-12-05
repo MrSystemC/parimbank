@@ -170,7 +170,13 @@ async function verifyIdToken(token: string, expectedNonce: string): Promise<Tele
   const key = (await getJwks()).find(item => (item as JsonWebKey & { kid?: string }).kid === header.kid);
   if (!key) { jwksCache = null; throw new AuthError('Не удалось подтвердить подпись Telegram. Повторите вход.', 401); }
   const publicKey = await crypto.subtle.importKey('jwk', key, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  const signatureValid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, fromBase64Url(parts[2]), encoder.encode(`${parts[0]}.${parts[1]}`));
+  const signatureBytes = fromBase64Url(parts[2]);
+  const signatureBuffer = new ArrayBuffer(signatureBytes.byteLength);
+  new Uint8Array(signatureBuffer).set(signatureBytes);
+  const signedBytes = encoder.encode(`${parts[0]}.${parts[1]}`);
+  const signedBuffer = new ArrayBuffer(signedBytes.byteLength);
+  new Uint8Array(signedBuffer).set(signedBytes);
+  const signatureValid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', publicKey, signatureBuffer, signedBuffer);
   const config = settings(), timestamp = Math.floor(Date.now() / 1000);
   const audience = claims.aud;
   const audienceValid = audience === config.clientId || (Array.isArray(audience) && audience.includes(config.clientId));
