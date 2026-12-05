@@ -62,7 +62,7 @@ try {
  identity=null;await rejects(()=>telegram.getTelegramLinkState(),401);
  console.log('PASS bridge secret/config, private-chat/ID validation, no user spoofing or administration');
 
- await as('alice');const created=await site({kind:'create'});
+ await as('alice');await DB.prepare("INSERT INTO auth_credentials (user_id,username,password_hash,password_salt,created_at,updated_at) VALUES ('alice','alice','test-hash','test-salt',?,?)").bind(clock,clock).run();const created=await site({kind:'create'});
  assert.equal(created.code.length,43);assert.match(created.deepLink,/^https:\/\/t.me\/Parimbank_TestBot\?start=[A-Za-z0-9_-]{43}$/);
  const stored=database.prepare('SELECT * FROM telegram_link_requests WHERE user_id=?').get('alice');
  assert.notEqual(stored.code_hash,created.code);assert.match(stored.code_hash,/^[a-f0-9]{64}$/);
