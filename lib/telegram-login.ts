@@ -187,8 +187,20 @@ async function verifyIdToken(token: string, expectedNonce: string): Promise<Tele
       claims.nonce !== expectedNonce) {
     throw new AuthError('Не удалось подтвердить авторизацию Telegram. Начните вход заново.', 401);
   }
-  const id = typeof claims.sub === 'string' ? claims.sub : String(claims.sub ?? '');
-  if (!/^[1-9][0-9]{0,15}$/.test(id) || BigInt(id) > BigInt('4503599627370495')) throw new AuthError('Telegram вернул некорректный идентификатор.', 401);
+  // OIDC "sub" is the issuer's subject identifier, not the Telegram numeric user ID.
+  // Telegram returns the numeric Telegram ID separately in the "id" claim when
+  // the profile scope is requested. Keep the OIDC subject as a required string,
+  // but key Telegram account linking by the verified numeric "id" claim.
+  if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 255) {
+    throw new AuthError('Telegram вернул некорректный OIDC subject.', 401);
+  }
+  const rawTelegramId = claims.id;
+  const id = typeof rawTelegramId === 'number' && Number.isSafeInteger(rawTelegramId) && rawTelegramId > 0
+    ? String(rawTelegramId)
+    : typeof rawTelegramId === 'string' ? rawTelegramId : '';
+  if (!/^[1-9][0-9]{0,15}$/.test(id) || BigInt(id) > BigInt('4503599627370495')) {
+    throw new AuthError('Telegram вернул некорректный Telegram ID.', 401);
+  }
   const usernameRaw = typeof claims.preferred_username === 'string' ? claims.preferred_username.replace(/^@/, '').trim() : '';
   const username = /^[A-Za-z0-9_]{1,32}$/.test(usernameRaw) ? usernameRaw : null;
   const name = typeof claims.name === 'string' ? claims.name.trim().slice(0, 80) : '';
