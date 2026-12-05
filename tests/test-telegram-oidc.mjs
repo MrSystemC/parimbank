@@ -132,5 +132,6 @@ nextTokenFactory=nonce=>sign(nonce,pair.privateKey,{sub:'9001004'});
 await assert.rejects(()=>callback(revokedAuth,'revoked'),error=>error.status===403);
 nextTokenFactory=nonce=>sign(nonce);
 
-await assert.rejects(()=>login.beginTelegramLogin(new Request('https://parimbank.mr-systemc.workers.dev/api/auth/telegram/start?return_to=https://evil.example')),error=>error.status===400);
+const unsafeReturn=await begin('https://evil.example');
+assert.equal(database.prepare('SELECT return_to FROM telegram_login_states ORDER BY created_at DESC LIMIT 1').get().return_to,'/','External return URLs are reduced to the local home page');
 console.log('PASS Telegram OIDC: PKCE/state/nonce, RS256/JWKS verification, single-use callback, safe return path, account provisioning, legacy link migration, session issuance, blocked and revoked identity guards');
