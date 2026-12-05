@@ -80,7 +80,10 @@ npm run backup
 ```bash
 npm run backup:list
 npm run backup:verify -- "$HOME/ParIMBANK-backups/ИМЯ_АРХИВА.pbbackup"
+npm run backup:inspect -- "$HOME/ParIMBANK-backups/ИМЯ_АРХИВА.pbbackup"
 ```
+
+Команда `inspect` выводит только порядок SQL-операторов, имена таблиц, размеры выражений и ошибки порядка CREATE/INSERT. Она никогда не выводит значения строк, пароли, Telegram ID или содержимое финансовых записей. Используйте её для диагностики импорта.
 
 Проверка подтверждает:
 - соответствие SHA-256 манифесту;
@@ -162,5 +165,6 @@ Android может приостанавливать приложения в фо
 | Создать копию | `npm run backup` |
 | Список копий | `npm run backup:list` |
 | Проверить копию | `npm run backup:verify -- <file.pbbackup>` |
+| Диагностика SQL без вывода данных | `npm run backup:inspect -- <file.pbbackup>` |
 | Восстановить в тестовую D1 | `npm run backup:restore -- <file.pbbackup> --target-db parimbank-restore-test --confirm-target` |
 | Запуск обёртки для cron | `bash scripts/backup-daily.sh` |
