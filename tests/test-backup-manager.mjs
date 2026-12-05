@@ -40,6 +40,9 @@ assert(reordered.indexOf('CREATE TABLE child')<reordered.indexOf('CREATE TABLE p
 assert(reordered.indexOf('CREATE TABLE parent')<reordered.indexOf("INSERT INTO child"));
 assert(reordered.indexOf('INSERT INTO child')<reordered.indexOf('CREATE TRIGGER trg'));
 assert(reordered.includes('PRAGMA defer_foreign_keys=ON;'));
+assert(!/^BEGIN TRANSACTION;/m.test(reordered),'D1 import must not contain an explicit BEGIN transaction');
+assert(!/^COMMIT;/m.test(reordered),'D1 import must not contain an explicit COMMIT');
+assert(!/PRAGMA foreign_keys=OFF/i.test(reordered),'Use D1-supported deferred foreign keys rather than toggling foreign_keys');
 assert.equal(splitSqlStatements(restoreDump).filter(x=>x.startsWith('CREATE TRIGGER')).length,1,'Trigger bodies remain one SQL statement');
 assert.equal(summarizeSqlStatements(restoreDump).foreignKeyOrderErrors.length,1);
 assert.equal(summarizeSqlStatements("CREATE TABLE users(id TEXT); INSERT INTO main.users VALUES('1');").mainQualifiedStatements.length,1);
