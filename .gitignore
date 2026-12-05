@@ -45,3 +45,10 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Local encrypted ParIMBANK database backups and passphrase files
+/ParIMBANK-backups/
+/backups/
+/.backup-tmp/
+*.pbbackup
+*.pbbackup.json
