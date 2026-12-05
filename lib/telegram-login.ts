@@ -264,18 +264,39 @@ async function resolveTelegramUser(profile: TelegramProfile): Promise<string> {
 }
 
 export async function finishTelegramLogin(request: Request): Promise<Response> {
-  const url = new URL(request.url), code = url.searchParams.get('code'), state = url.searchParams.get('state');
-  if (!state || !sameSecret(cookieValue(request, STATE_COOKIE), state)) throw new AuthError('Сессия входа Telegram не совпадает с браузером. Начните вход заново.', 400);
-  const saved = await consumeState(state);
-  if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
-  if (!code || code.length > 4096) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
-  const token = await exchangeCode(code, String(saved.code_verifier));
-  const profile = await verifyIdToken(token, String(saved.nonce));
-  const userId = await resolveTelegramUser(profile);
-  const db = database();
-  const status = await db.prepare('SELECT status FROM users WHERE id=?').bind(userId).first<Row>();
-  if (!status || status.status !== 'active') throw new AuthError('Аккаунт ограничен. Вход недоступен.', 403);
-  await createAuthSession(userId);
-  const redirectUri = new URL(String(saved.return_to), url.origin);
-  return new Response(null, { status: 303, headers: { Location: redirectUri.toString(), 'Cache-Control': 'no-store', 'Set-Cookie': clearStateCookie() } });
+  let stage = 'read-callback';
+  try {
+    const url = new URL(request.url), code = url.searchParams.get('code'), state = url.searchParams.get('state');
+    stage = 'validate-state-cookie';
+    if (!state || !sameSecret(cookieValue(request, STATE_COOKIE), state)) throw new AuthError('Сессия входа Telegram не совпадает с браузером. Начните вход заново.', 400);
+    stage = 'consume-state';
+    const saved = await consumeState(state);
+    stage = 'check-provider-response';
+    if (url.searchParams.has('error')) throw new AuthError('Вход через Telegram отменён. Вы можете попробовать ещё раз.', 401);
+    if (!code || code.length > 4096) throw new AuthError('Telegram не завершил вход. Начните заново.', 400);
+    stage = 'exchange-authorization-code';
+    const token = await exchangeCode(code, String(saved.code_verifier));
+    stage = 'verify-id-token';
+    const profile = await verifyIdToken(token, String(saved.nonce));
+    stage = 'resolve-account';
+    const userId = await resolveTelegramUser(profile);
+    stage = 'check-account-status';
+    const db = database();
+    const status = await db.prepare('SELECT status FROM users WHERE id=?').bind(userId).first<Row>();
+    if (!status || status.status !== 'active') throw new AuthError('Аккаунт ограничен. Вход недоступен.', 403);
+    stage = 'create-session';
+    await createAuthSession(userId);
+    stage = 'build-success-redirect';
+    const redirectUri = new URL(String(saved.return_to), url.origin);
+    console.info('[telegram-oidc] callback completed', { stage: 'success' });
+    return new Response(null, { status: 303, headers: { Location: redirectUri.toString(), 'Cache-Control': 'no-store', 'Set-Cookie': clearStateCookie() } });
+  } catch (error) {
+    console.error('[telegram-oidc] callback failed', {
+      stage,
+      errorType: error instanceof AuthError ? 'AuthError' : error instanceof Error ? error.name : 'UnknownError',
+      status: error instanceof AuthError ? error.status : undefined,
+      reason: error instanceof AuthError ? error.message : undefined,
+    });
+    throw error;
+  }
 }
