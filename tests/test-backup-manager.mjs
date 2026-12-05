@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createBackupArtifact, openBackupArtifact, pruneBackups } from '../scripts/backup-manager.mjs';
+import { createBackupArtifact, openBackupArtifact, pruneBackups, verifyBackupFile } from '../scripts/backup-manager.mjs';
 
 const passphrase='local-only-test-passphrase-32-chars';
 const sql=Buffer.from("PRAGMA foreign_keys=OFF;\nCREATE TABLE users(id TEXT PRIMARY KEY, name TEXT);\nINSERT INTO users VALUES('u1','ParIMBANK');\nCREATE TABLE prize_images(id TEXT, image_data BLOB);\nINSERT INTO prize_images VALUES('img1',X'00FF10AA');\n");
@@ -25,7 +25,10 @@ try{
  const old='parimbank-production-20261001T030000Z.pbbackup';
  const unrelated='notes.txt';
  await writeFile(path.join(directory,current),artifact.file);
- await writeFile(path.join(directory,current+'.json'),JSON.stringify({...artifact.manifest,fileName:current,sha256:(await import('node:crypto')).createHash('sha256').update(artifact.file).digest('hex')}));
+ const currentManifest={...artifact.manifest,fileName:current,sha256:(await import('node:crypto')).createHash('sha256').update(artifact.file).digest('hex')};
+ await writeFile(path.join(directory,current+'.json'),JSON.stringify(currentManifest));
+ const verified=await verifyBackupFile(path.join(directory,current),passphrase);
+ assert.deepEqual(verified.sql,sql);
  await writeFile(path.join(directory,old),artifact.file);
  await writeFile(path.join(directory,old+'.json'),JSON.stringify(artifact.manifest));
  await writeFile(path.join(directory,unrelated),'keep');
