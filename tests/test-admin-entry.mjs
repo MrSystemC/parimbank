@@ -9,7 +9,6 @@ const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(sou
 let requestHeaders=new Headers();
 globalThis.__adminEntryAuth={headers:async()=>requestHeaders,redirect:location=>{const error=new Error('redirect');error.location=location;throw error;}};
 const auth=await load((await readFile(new URL('../app/chatgpt-auth.ts',import.meta.url),'utf8'))
-  .replace('import { headers } from "next/headers";','const headers=globalThis.__adminEntryAuth.headers;')
   .replace('import { redirect } from "next/navigation";','const redirect=globalThis.__adminEntryAuth.redirect;'));
 assert.equal(auth.chatGPTSignInPath('/admin'),'/signin-with-chatgpt?return_to=%2Fadmin');
 assert.equal(auth.chatGPTSignOutPath('/admin'),'/signout-with-chatgpt?return_to=%2Fadmin');
@@ -19,10 +18,15 @@ for(const path of ['https://outside.invalid/admin','//outside.invalid/admin','/\
 assert.equal(await auth.getChatGPTUser(),null);
 await assert.rejects(()=>auth.requireChatGPTUser('/admin'),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin');
 requestHeaders=new Headers({'oai-authenticated-user-id':'member'});
-assert.equal(await auth.getChatGPTUser(),null,'Incomplete identity must not authenticate');
-requestHeaders=new Headers({'oai-authenticated-user-id':'member','oai-authenticated-user-email':'member@example.test','oai-authenticated-user-full-name':encodeURIComponent('Ирина Иванова'),'oai-authenticated-user-full-name-encoding':'percent-encoded-utf-8'});
-assert.equal((await auth.getChatGPTUser()).displayName,'Ирина Иванова');
-assert.equal((await auth.requireChatGPTUser('/admin')).userId,'member');
+assert.equal(await auth.getChatGPTUser(),null,'An identity header without a server session must never authenticate');
+requestHeaders=new Headers({
+  'oai-authenticated-user-id':'owner',
+  'oai-authenticated-user-email':'owner@example.test',
+  'oai-authenticated-user-full-name':'Owner',
+  'oai-authenticated-user-full-name-encoding':'percent-encoded-utf-8'
+});
+assert.equal(await auth.getChatGPTUser(),null,'Spoofed owner identity headers must be ignored on the public Worker');
+await assert.rejects(()=>auth.requireChatGPTUser('/admin'),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin');
 console.log('PASS direct /admin sign-in return, account-switch return, safe redirects and verified identity parsing');
 
 const database=new DatabaseSync(':memory:');
