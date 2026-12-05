@@ -80,6 +80,8 @@ export async function performTelegramLinkAction(request:Request) {
   if(!['create','confirm','unlink'].includes(body.kind))throw new AppError('Неизвестное действие подключения.');
   if(Object.keys(body).some(key=>!['kind','requestId'].includes(key)))throw new AppError('Некорректные поля подключения.');
   if(body.kind==='unlink') {
+    const passwordLogin=await ctx.db.prepare('SELECT user_id FROM auth_credentials WHERE user_id=?').bind(ctx.id).first<Row>();
+    if(!passwordLogin)throw new AppError('Перед отключением Telegram сначала задайте логин и пароль, чтобы не потерять доступ к аккаунту.',409);
     await ctx.db.batch([
       ctx.db.prepare("UPDATE telegram_auth_identities SET revoked_at=?,revoked_by=?,revocation_reason='Пользователь отключил Telegram' WHERE user_id=? AND telegram_id=(SELECT telegram_id FROM telegram_links WHERE user_id=? LIMIT 1) AND revoked_at IS NULL").bind(timestamp,ctx.id,ctx.id,ctx.id),
       ctx.db.prepare('DELETE FROM telegram_links WHERE user_id=?').bind(ctx.id),
