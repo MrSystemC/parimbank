@@ -26,6 +26,9 @@ const localBindingConfig = {
   name: "parimbank",
   main: "./worker/index.ts",
   vars: { TELEGRAM_BOT_USERNAME: "parimbank_bot" },
+  // Production runtime variables are managed in the Cloudflare dashboard.
+  // Preserve them when Wrangler publishes the next Worker version.
+  keep_vars: true,
   compatibility_flags: ["nodejs_compat"],
   // Approximate per-Cloudflare-location throttle for expensive password checks.
   ratelimits: [
