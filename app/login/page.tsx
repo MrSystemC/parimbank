@@ -17,9 +17,10 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
-  const telegramNotice = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('telegram') : null;
+  const [telegramNotice, setTelegramNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    setTelegramNotice(new URLSearchParams(window.location.search).get('telegram'));
     fetch("/api/auth/session", { cache: "no-store" })
       .then((response) => response.json() as Promise<{ authenticated?: boolean; setupRequired?: boolean }>)
       .then((result) => {
