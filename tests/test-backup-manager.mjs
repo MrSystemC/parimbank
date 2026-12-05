@@ -36,8 +36,9 @@ const fkOrder=summarizeSqlStatements("CREATE TABLE child(id TEXT, owner_id TEXT 
 assert.deepEqual(fkOrder.foreignKeyOrderErrors,[{index:2,table:'child',parent:'users',issue:'INSERT_BEFORE_PARENT_CREATE'}]);
 const restoreDump="PRAGMA foreign_keys=OFF; BEGIN TRANSACTION; CREATE TABLE child(id TEXT, owner_id TEXT REFERENCES parent(id)); INSERT INTO child VALUES('c','p'); CREATE TABLE parent(id TEXT PRIMARY KEY); INSERT INTO parent VALUES('p'); CREATE TRIGGER trg AFTER INSERT ON parent BEGIN INSERT INTO child VALUES(NEW.id,NEW.id); UPDATE parent SET id=NEW.id WHERE id=NEW.id; END; CREATE INDEX child_idx ON child(id); COMMIT; PRAGMA foreign_keys=ON;";
 const reordered=buildRestoreSql(restoreDump);
-assert(reordered.indexOf('CREATE TABLE child')<reordered.indexOf('CREATE TABLE parent'));
-assert(reordered.indexOf('CREATE TABLE parent')<reordered.indexOf("INSERT INTO child"));
+assert(reordered.indexOf('CREATE TABLE child')<reordered.indexOf('CREATE TABLE parent'),'All schemas are created before any rows');
+assert(reordered.indexOf('CREATE TABLE parent')<reordered.indexOf("INSERT INTO parent"));
+assert(reordered.indexOf("INSERT INTO parent")<reordered.indexOf("INSERT INTO child"),'Referenced parent rows must be inserted before child rows');
 assert(reordered.indexOf('INSERT INTO child')<reordered.indexOf('CREATE TRIGGER trg'));
 assert(reordered.includes('PRAGMA defer_foreign_keys=ON;'));
 assert(!/^BEGIN TRANSACTION;/m.test(reordered),'D1 import must not contain an explicit BEGIN transaction');
@@ -45,6 +46,14 @@ assert(!/^COMMIT;/m.test(reordered),'D1 import must not contain an explicit COMM
 assert(!/PRAGMA foreign_keys=OFF/i.test(reordered),'Use D1-supported deferred foreign keys rather than toggling foreign_keys');
 assert.equal(splitSqlStatements(restoreDump).filter(x=>x.startsWith('CREATE TRIGGER')).length,1,'Trigger bodies remain one SQL statement');
 assert.equal(summarizeSqlStatements(restoreDump).foreignKeyOrderErrors.length,1);
+const appLikeDump="CREATE TABLE coin_requests(id TEXT, user_id TEXT REFERENCES users(id)); INSERT INTO coin_requests VALUES('c','u'); CREATE TABLE events(id TEXT, image_id TEXT REFERENCES prize_images(id)); INSERT INTO events VALUES('e',NULL); CREATE TABLE tickets(id TEXT, event_id TEXT REFERENCES events(id), purchase_id TEXT REFERENCES purchases(id), user_id TEXT REFERENCES users(id)); INSERT INTO tickets VALUES('t','e','p','u'); CREATE TABLE purchases(id TEXT, user_id TEXT REFERENCES users(id), event_id TEXT REFERENCES events(id)); INSERT INTO purchases VALUES('p','u','e'); CREATE TABLE prize_images(id TEXT, created_by TEXT REFERENCES users(id)); CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES('u');";
+const appRestore=buildRestoreSql(appLikeDump);
+assert(appRestore.indexOf("INSERT INTO users")<appRestore.indexOf("INSERT INTO coin_requests"));
+assert(appRestore.indexOf("INSERT INTO users")<appRestore.indexOf("INSERT INTO prize_images"));
+assert(appRestore.indexOf("INSERT INTO prize_images")<appRestore.indexOf("INSERT INTO events"));
+assert(appRestore.indexOf("INSERT INTO events")<appRestore.indexOf("INSERT INTO purchases"));
+assert(appRestore.indexOf("INSERT INTO purchases")<appRestore.indexOf("INSERT INTO tickets"));
+assert.throws(()=>buildRestoreSql("CREATE TABLE a(id TEXT, b_id TEXT REFERENCES b(id)); INSERT INTO a VALUES('a','b'); CREATE TABLE b(id TEXT, a_id TEXT REFERENCES a(id)); INSERT INTO b VALUES('b','a');"),/циклический внешний ключ/);
 assert.equal(summarizeSqlStatements("CREATE TABLE users(id TEXT); INSERT INTO main.users VALUES('1');").mainQualifiedStatements.length,1);
 
 const directory=await mkdtemp(path.join(os.tmpdir(),'parimbank-backup-test-'));
