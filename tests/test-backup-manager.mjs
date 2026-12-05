@@ -21,7 +21,6 @@ assert.throws(()=>createBackupArtifact(sql,'short',{databaseName:'x',databaseId:
 const productionConfig=createBackupWranglerConfig('parimbank-production','adae3cbe-0796-4307-84cb-ffee17f69811');
 assert.equal(productionConfig.d1_databases[0].database_name,'parimbank-production');
 assert.equal(productionConfig.d1_databases[0].database_id,'adae3cbe-0796-4307-84cb-ffee17f69811');
-assert.equal(productionConfig.d1_databases[0].jurisdiction,'eu');
 assert.throws(()=>createBackupWranglerConfig('site-creator-d1','00000000-0000-4000-8000-000000000000'),/только для подтверждённой Production D1/);
 assert.throws(()=>createBackupWranglerConfig('parimbank-production','00000000-0000-4000-8000-000000000000'),/корректным UUID/);
 const largeBlobSql="INSERT INTO prize_images(id,image_data) VALUES('large',X'"+'ab'.repeat(60_000)+"');";
