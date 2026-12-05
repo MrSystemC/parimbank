@@ -248,7 +248,7 @@ export function findOversizedSqlStatements(sqlInput, limit = 100_000) {
   let start = 0, single = false, double = false, backtick = false, lineComment = false, blockComment = false;
   for (let i = 0; i < sql.length; i++) {
     const ch = sql[i], next = sql[i+1];
-    if (lineComment) { if (ch === '\\n') lineComment = false; continue; }
+    if (lineComment) { if (ch === '\n') lineComment = false; continue; }
     if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i++; } continue; }
     if (!single && !double && !backtick) {
       if (ch === '-' && next === '-') { lineComment = true; i++; continue; }
@@ -262,7 +262,7 @@ export function findOversizedSqlStatements(sqlInput, limit = 100_000) {
     if (ch === '`') { backtick = true; continue; }
     if (ch === ';') {
       const statement = sql.slice(start, i + 1), bytes = Buffer.byteLength(statement);
-      if (bytes > limit) oversized.push({ bytes, preview: statement.slice(0,120).replace(/\\s+/g,' ') });
+      if (bytes > limit) oversized.push({ bytes, preview: statement.slice(0,120).replace(/\s+/g,' ') });
       start = i + 1;
     }
   }
