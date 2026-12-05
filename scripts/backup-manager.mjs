@@ -141,17 +141,28 @@ function findNumber(value, key, depth = 0) {
   for (const child of Object.values(value)) { const found = findNumber(child, key, depth + 1); if (found !== null) return found; }
   return null;
 }
-async function getBuildConfig() {
-  const configPath = path.join(ROOT, 'dist/server/wrangler.json');
-  let config;
-  try { config = JSON.parse(await readFile(configPath, 'utf8')); }
-  catch { throw new Error('Не найден dist/server/wrangler.json. Сначала выполните npm run build.'); }
-  const binding = (config.d1_databases || []).find(item => item.binding === 'DB');
-  if (!binding?.database_name || !binding?.database_id) throw new Error('В собранной конфигурации не найдена привязка DB с database_name/database_id.');
-  const configuredName = process.env.PARIMBANK_D1_DATABASE_NAME || binding.database_name;
-  if (configuredName !== binding.database_name) throw new Error('PARIMBANK_D1_DATABASE_NAME не совпадает с собранной Production-конфигурацией.');
-  return { configPath, databaseName: binding.database_name, databaseId: binding.database_id };
+export function createBackupWranglerConfig(databaseName, databaseId) {
+  if (databaseName !== 'parimbank-production') throw new Error('Резервирование разрешено только для подтверждённой Production D1 parimbank-production.');
+  if (typeof databaseId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(databaseId)) {
+    throw new Error('PARIMBANK_D1_DATABASE_ID отсутствует или не является корректным UUID Production D1.');
+  }
+  return {
+    name: 'parimbank-backup-manager',
+    compatibility_date: '2026-05-15',
+    d1_databases: [{ binding: 'DB', database_name: databaseName, database_id: databaseId, jurisdiction: 'eu' }],
+  };
 }
+async function getBuildConfig() {
+  const databaseName = process.env.PARIMBANK_D1_DATABASE_NAME;
+  const databaseId = process.env.PARIMBANK_D1_DATABASE_ID;
+  if (!databaseName || !databaseId) {
+    throw new Error('Укажите PARIMBANK_D1_DATABASE_NAME и PARIMBANK_D1_DATABASE_ID в локальном ~/.config/parimbank/backup.env. Сборка сайта использует site-creator-d1 и не является источником Production D1.');
+  }
+  const configPath = path.join(tmpdir(), `parimbank-backup-wrangler-${process.pid}-${randomBytes(5).toString('hex')}.json`);
+  await writePrivate(configPath, JSON.stringify(createBackupWranglerConfig(databaseName, databaseId), null, 2) + '\n');
+  return { configPath, databaseName, databaseId, cleanup: () => rm(configPath, { force: true }) };
+}
+
 function backupDir() { return path.resolve(process.env.PARIMBANK_BACKUP_DIR || DEFAULT_DIR); }
 async function writePrivate(filePath, data) {
   await writeFile(filePath, data, { mode: 0o600, flag: 'wx' });
@@ -190,11 +201,12 @@ export async function pruneBackups(directory, days = RETENTION_DAYS, now = Date.
 }
 async function createBackup() {
   const passphrase = requirePassphrase(), config = await getBuildConfig(), directory = backupDir();
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const tempDir = path.join(directory, `.tmp-${process.pid}-${randomBytes(4).toString('hex')}`);
-  await mkdir(tempDir, { recursive: false, mode: 0o700 });
-  const sqlPath = path.join(tempDir, 'production.sql');
+  let tempDir;
   try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    tempDir = path.join(directory, `.tmp-${process.pid}-${randomBytes(4).toString('hex')}`);
+    await mkdir(tempDir, { recursive: false, mode: 0o700 });
+    const sqlPath = path.join(tempDir, 'production.sql');
     runWrangler(['d1','export',config.databaseName,'--remote',`--output=${sqlPath}`,'--skip-confirmation',`--config=${config.configPath}`]);
     await chmodPrivate(sqlPath);
     const sql = await readFile(sqlPath);
@@ -215,9 +227,11 @@ async function createBackup() {
     console.log(`Размер архива: ${file.length} байт · SHA-256: ${manifest.sha256}`);
     console.log(`Ротация: 30 дней · удалено старых архивов: ${removed.length}`);
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    if (tempDir) await rm(tempDir, { recursive: true, force: true });
+    await config.cleanup();
   }
 }
+
 async function chmodPrivate(filePath) {
   const { chmod } = await import('node:fs/promises');
   await chmod(filePath, 0o600);
@@ -278,26 +292,31 @@ async function restoreCommand(filePath, targetName, confirmed) {
   const oversized = findOversizedSqlStatements(backup.sql, 100_000);
   if (oversized.length) throw new Error(`В SQL-архиве обнаружено ${oversized.length} выражений длиннее 100 000 байт. D1 не примет такой импорт. Архив сохранён и проверен, но восстановление остановлено до записи; требуется отдельный BLOB restore через D1 bindings.`);
   const config = await getBuildConfig();
-  if (backup.header.databaseId !== config.databaseId) throw new Error('Архив относится к другой исходной базе; восстановление остановлено.');
-  const safeFlags = ['--experimental-auto-create=false','--experimental-provision=false',`--config=${config.configPath}`];
-  const info = runWrangler(['d1','info',targetName,'--json',...safeFlags],{json:true});
-  const targetId = findString(info,['uuid','database_id','databaseId']);
-  if (!targetId) throw new Error('Не удалось достоверно определить ID тестовой D1. Восстановление остановлено.');
-  if (targetId === backup.header.databaseId) throw new Error('Целевая база совпадает с Production. Восстановление запрещено.');
-  const tables = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE '_cf_%'",...safeFlags],{json:true});
-  const tableCount = findNumber(tables,'table_count');
-  if (tableCount !== 0) throw new Error(`Тестовая база не пуста (таблиц: ${tableCount ?? 'неизвестно'}). Ничего не импортировано.`);
-  const tempDir = await import('node:fs/promises').then(fs=>fs.mkdtemp(path.join(tmpdir(),'parimbank-restore-')));
-  const sqlPath = path.join(tempDir,'restore.sql');
+  let tempDir;
   try {
+    if (backup.header.databaseId !== config.databaseId) throw new Error('Архив относится к другой исходной базе; восстановление остановлено.');
+    const safeFlags = ['--experimental-auto-create=false','--experimental-provision=false',`--config=${config.configPath}`];
+    const info = runWrangler(['d1','info',targetName,'--json',...safeFlags],{json:true});
+    const targetId = findString(info,['uuid','database_id','databaseId']);
+    if (!targetId) throw new Error('Не удалось достоверно определить ID тестовой D1. Восстановление остановлено.');
+    if (targetId === backup.header.databaseId) throw new Error('Целевая база совпадает с Production. Восстановление запрещено.');
+    const tables = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE '_cf_%'",...safeFlags],{json:true});
+    const tableCount = findNumber(tables,'table_count');
+    if (tableCount !== 0) throw new Error(`Тестовая база не пуста (таблиц: ${tableCount ?? 'неизвестно'}). Ничего не импортировано.`);
+    tempDir = await import('node:fs/promises').then(fs=>fs.mkdtemp(path.join(tmpdir(),'parimbank-restore-')));
+    const sqlPath = path.join(tempDir,'restore.sql');
     await writePrivate(sqlPath,backup.sql);
     runWrangler(['d1','execute',targetName,'--remote',`--file=${sqlPath}`,'--yes',...safeFlags]);
     const check = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT (SELECT COUNT(*) FROM users) AS users,(SELECT COUNT(*) FROM tickets) AS tickets,(SELECT COUNT(*) FROM events) AS events,(SELECT COUNT(*) FROM ledger) AS ledger_entries,(SELECT COUNT(*) FROM prize_images) AS images",...safeFlags],{json:true});
-    console.log('\nPASS: архив восстановлен в отдельную тестовую D1.');
+    console.log('\\nPASS: архив восстановлен в отдельную тестовую D1.');
     console.log(JSON.stringify(check,null,2));
     console.log('Production D1 не изменялась.');
-  } finally { await rm(tempDir,{recursive:true,force:true}); }
+  } finally {
+    if (tempDir) await rm(tempDir,{recursive:true,force:true});
+    await config.cleanup();
+  }
 }
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.command === 'backup') return createBackup();
