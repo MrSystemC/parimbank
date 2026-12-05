@@ -17,6 +17,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
+  const telegramNotice = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('telegram') : null;
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -49,6 +50,10 @@ export default function LoginPage() {
     <div className="auth-eyebrow">Личный доступ</div>
     <h1>С возвращением.</h1>
     <p>Войдите в личный кабинет, чтобы видеть баланс, билеты, результаты и сообщения команды.</p>
+    {telegramNotice === 'setup' && <div className="auth-error" role="alert">Вход через Telegram пока не настроен. Используйте логин и пароль.</div>}
+    {telegramNotice === 'failed' && <div className="auth-error" role="alert">Не удалось подтвердить вход через Telegram. Попробуйте ещё раз.</div>}
+    <a className="auth-telegram" href={`/api/auth/telegram/start?return_to=${encodeURIComponent(returnPath())}`}><span className="auth-telegram-icon">✈</span>Войти через Telegram</a>
+    <div className="auth-divider"><span>или по логину</span></div>
     <form className="auth-form" onSubmit={submit}>
       <label>Логин<input required autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Например, mikle" /></label>
       <label>Пароль<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Введите пароль" /></label>
