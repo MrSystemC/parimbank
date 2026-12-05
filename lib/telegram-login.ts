@@ -304,7 +304,7 @@ export async function finishTelegramLogin(request: Request): Promise<Response> {
       status: error instanceof AuthError ? error.status : undefined,
       reason: error instanceof AuthError ? error.message : undefined,
       diagnostic: error instanceof Error
-        ? error.message.replace(/https?:\\/\\/[^\\s"'\x60]+/gi, '[url]').replace(/[A-Za-z0-9_~+/=-]{32,}/g, '[redacted]').slice(0, 160)
+        ? error.message.split(/\\s+/).map(part => part.startsWith('https:') || part.startsWith('http:') ? '[url]' : part).join(' ').replace(/[A-Za-z0-9_~+/=-]{32,}/g, '[redacted]').slice(0, 160)
         : undefined,
       causeCode: error && typeof error === 'object' && 'cause' in error &&
         (error as { cause?: { code?: unknown } }).cause &&
