@@ -65,7 +65,7 @@
 | `TELEGRAM_BRIDGE_SECRET` | Secret: точно такой же секрет 32–256 символов, как на основном сайте |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret: отдельная случайная строка из 32–256 символов `A–Z`, `a–z`, `0–9`, `_`, `-` |
 | `MINIAPP_SESSION_SECRET` | Secret: отдельная случайная строка минимум 32 символа для подписи коротких Mini App-сессий |
-| `BOT_ENABLED` | Secret: сначала `false`, затем явно `true` после подготовки |
+| `BOT_ENABLED` | Runtime Text или Secret. Используйте строку `false` при подготовке и `true` после проверки |
 | `TELEGRAM_BOT_USERNAME` | Ожидаемый username из `wrangler.jsonc`; должен совпадать с токеном и настройкой сайта |
 | `SITE_URL` | HTTPS-origin существующего сайта из `wrangler.jsonc`, без дополнительных путей и параметров |
 
@@ -73,7 +73,7 @@
 
 **Для текущего Production ParIMBA** `SITE_URL=https://parimbank.mr-systemc.workers.dev` указывает непосредственно на наш Cloudflare Worker. Его маршрут `/api/telegram/bridge` проверяет `Authorization: Bearer TELEGRAM_BRIDGE_SECRET`; заголовок платформы Sites не требуется. Поэтому `SITES_SERVICE_TOKEN` можно не задавать. Если в будущем `SITE_URL` будет указывать на сайт за OpenAI Sites, получите `siwc_bypass_bearer_token` из поддерживаемого `get_site` и добавьте его как runtime Secret; клиент добавит `OAI-Sites-Authorization` только при наличии этого значения.
 
-`BOT_ENABLED` намеренно отсутствует в `vars` файла Wrangler: активация задаётся отдельно в защищённой конфигурации, не включается обычным коммитом и не сбрасывается копированием исходных переменных. Не добавляйте секреты в `vars`, `render.yaml` или build command. После изменения `SITE_URL`/username согласуйте источник конфигурации и повторите публикацию, чтобы следующий deploy не вернул старые значения.
+Управляйте `BOT_ENABLED` в настройках исполнения Worker в Cloudflare. Wrangler сохраняет текстовые переменные из панели благодаря `keep_vars: true`, а секреты хранятся в Cloudflare. Новый Worker без `BOT_ENABLED` остаётся выключенным. Держите чувствительные значения только в Secrets. `SITE_URL` и `TELEGRAM_BOT_USERNAME` задаются в файле Wrangler.
 
 На стороне Sites нужен тот же `TELEGRAM_BRIDGE_SECRET` и username. Токен Telegram и webhook-secret туда добавлять не требуется. Аудиторию сайта оставьте прежней: внешний адрес доступен только у транспорта, а его `/webhook` проверяет `X-Telegram-Bot-Api-Secret-Token`.
 
@@ -113,7 +113,7 @@ node --env-file=.env.telegram-webhook bot/configure-webhook.mjs
 
 Без флага `--confirm` скрипт вызывает только `getMe` и `getWebhookInfo`, проверяет ожидаемый username и показывает безопасную сводку. Он не регистрирует webhook и не меняет команды. Если токен принадлежит другому боту, исправьте настройки. Этот просмотр не проверяет секреты Sites или доступность Worker.
 
-После проверки установите runtime secret `BOT_ENABLED=true` в Cloudflare и примените через Deploy. `/health` должен показывать `enabled:true`. Затем явно зарегистрируйте webhook:
+После проверки установите строковое значение `true` для `BOT_ENABLED` в настройках исполнения Worker и примените через Deploy. `/health` должен показывать `enabled:true`. Затем явно зарегистрируйте webhook:
 
 ```sh
 node --env-file=.env.telegram-webhook bot/configure-webhook.mjs --confirm

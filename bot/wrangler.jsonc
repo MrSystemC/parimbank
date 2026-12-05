@@ -7,9 +7,9 @@
     "nodejs_compat"
   ],
   "workers_dev": true,
+  "keep_vars": true,
   "vars": {
     "TELEGRAM_BOT_USERNAME": "parimbank_bot",
-    "BOT_ENABLED": "false",
     "SITE_URL": "https://parimbank.mr-systemc.workers.dev"
   },
   "assets": {
