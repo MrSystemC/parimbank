@@ -14,5 +14,24 @@ const python = ['python3', 'python'].find(executable => {
   return !result.error && result.status === 0;
 });
 if (!python) throw new Error('Python 3 is required for the SQL invariant tests. Install it and make python3 or python available on PATH.');
-for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => /^test-.*\.mjs$/.test(file)).sort()) run(process.execPath, [resolve(projectRoot, 'tests', file)]);
+const isTermux = Boolean(
+  process.env.TERMUX_VERSION ||
+  process.env.ANDROID_ROOT ||
+  process.env.PREFIX?.includes('/com.termux/'),
+);
+const forceWorkerRuntime = process.env.PARIMBANK_RUN_WORKER_RUNTIME === '1';
+const skipNativeWorkerRuntime = isTermux && !forceWorkerRuntime;
+const testFiles = readdirSync(resolve(projectRoot, 'tests'))
+  .filter(file => /^test-.*\.mjs$/.test(file))
+  .sort();
+
+for (const file of testFiles) {
+  if (skipNativeWorkerRuntime && file === 'test-telegram-worker-runtime.mjs') {
+    console.warn(
+      'SKIP test-telegram-worker-runtime.mjs: native workerd/Miniflare is not supported reliably in Termux Android (tcmalloc aligned mmap failure). This test remains enabled in Ubuntu GitHub Actions. Set PARIMBANK_RUN_WORKER_RUNTIME=1 only on a compatible host.',
+    );
+    continue;
+  }
+  run(process.execPath, [resolve(projectRoot, 'tests', file)]);
+}
 for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => /^test_.*\.py$/.test(file)).sort()) run(python, [resolve(projectRoot, 'tests', file)]);
