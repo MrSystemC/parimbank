@@ -143,13 +143,13 @@ function findNumber(value, key, depth = 0) {
 }
 export function createBackupWranglerConfig(databaseName, databaseId) {
   if (databaseName !== 'parimbank-production') throw new Error('Резервирование разрешено только для подтверждённой Production D1 parimbank-production.');
-  if (typeof databaseId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(databaseId)) {
+  if (typeof databaseId !== 'string' || databaseId === '00000000-0000-4000-8000-000000000000' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(databaseId)) {
     throw new Error('PARIMBANK_D1_DATABASE_ID отсутствует или не является корректным UUID Production D1.');
   }
   return {
     name: 'parimbank-backup-manager',
     compatibility_date: '2026-05-15',
-    d1_databases: [{ binding: 'DB', database_name: databaseName, database_id: databaseId, jurisdiction: 'eu' }],
+    d1_databases: [{ binding: 'DB', database_name: databaseName, database_id: databaseId }],
   };
 }
 async function getBuildConfig() {
