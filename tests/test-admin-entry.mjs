@@ -94,14 +94,14 @@ const routeJS=ts.transpileModule(routeSource,{compilerOptions:{target:ts.ScriptT
   .replace(/import \{[^\n]+\} from "react\/jsx-runtime";/,'const _jsx=(type,props)=>({type,props}),_jsxs=_jsx;');
 const route=await import('data:text/javascript;base64,'+Buffer.from(routeJS).toString('base64'));
 assert.equal(route.dynamic,'force-dynamic');
-identity=null;requestHeaders=new Headers();stateCalls=0;
+identity=null;stateCalls=0;
 await assert.rejects(()=>route.default(),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin');
 await assert.rejects(()=>route.default({searchParams:Promise.resolve({tab:'guide'})}),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin%3Ftab%3Dguide');
 for(const tab of ['https://outside.invalid','guide&return_to=https://outside.invalid','../settings',['guide']]) {
   await assert.rejects(()=>route.default({searchParams:Promise.resolve({tab})}),error=>error.location==='/signin-with-chatgpt?return_to=%2Fadmin','Unknown or malformed tabs must not enter the authentication return URL');
 }
 assert.equal(stateCalls,0,'Anonymous administration page must redirect before fetching application state');
-function enterAs(userId,email){identity=actor(userId,email);requestHeaders=new Headers({'oai-authenticated-user-id':userId,'oai-authenticated-user-email':email});}
+function enterAs(userId,email){identity=actor(userId,email);}
 enterAs('visitor','visitor@example.test');
 let page=await route.default();
 assert.equal(page.type,'main','A nonstaff visitor must receive the denied view, not the hydrated administration app');
