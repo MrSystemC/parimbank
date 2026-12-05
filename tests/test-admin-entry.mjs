@@ -85,7 +85,10 @@ assert.equal((await service.getAdministrativeContext()).isOwner,true);
 console.log('PASS production admin entry authorization: anonymous, member, explicit owner, delegated staff and revoked staff');
 const Home=()=>null;
 let stateCalls=0;
-globalThis.__adminEntryRoute={Home,requireChatGPTUser:auth.requireChatGPTUser,getState:async()=>{stateCalls++;return service.getState();}};
+globalThis.__adminEntryRoute={Home,requireChatGPTUser:async returnTo=>{
+  if(!identity) { const error=new Error('redirect');error.location='/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo);throw error; }
+  return identity;
+},getState:async()=>{stateCalls++;return service.getState();}};
 let routeSource=(await readFile(new URL('../app/admin/page.tsx',import.meta.url),'utf8'))
   .replace("import Home from '../page';",'const Home=globalThis.__adminEntryRoute.Home;')
   .replace("import { requireChatGPTUser } from '../chatgpt-auth';",'const requireChatGPTUser=globalThis.__adminEntryRoute.requireChatGPTUser;')
