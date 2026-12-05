@@ -19,8 +19,7 @@ globalThis.__adminUserTest={env:{DB},AppError,hashPassword:async password=>({has
 const source=(await readFile(new URL('../lib/admin-user-management.ts',import.meta.url),'utf8'))
  .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__adminUserTest.env;')
  .replace("import { hashPassword } from './auth';",'const {hashPassword}=globalThis.__adminUserTest;')
- .replace("import { AppError } from './event-service';",'const {AppError}=globalThis.__adminUserTest;')
- .replace("import { getAdministrativeContext } from './event-service';",'const {getAdministrativeContext}=globalThis.__adminUserTest;');
+ .replace("import { AppError, getAdministrativeContext } from './event-service';",'const {AppError,getAdministrativeContext}=globalThis.__adminUserTest;');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const service=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 const timestamp=Date.now();
