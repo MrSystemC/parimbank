@@ -13,12 +13,13 @@ class Statement {
  async run(){return {meta:{changes:Number(database.prepare(this.sql).run(...this.values).changes)}};}
 }
 const DB={prepare:sql=>new Statement(sql),async batch(statements){database.exec('BEGIN');try{const out=[];for(const s of statements)out.push(await s.run());database.exec('COMMIT');return out;}catch(e){database.exec('ROLLBACK');throw e;}}};
-class AuthError extends Error{constructor(message,status=400){super(message);this.status=status;}}
+class AppError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 let actorId='owner',actorRole='owner';
-globalThis.__adminUserTest={env:{DB},AuthError,hashPassword:async password=>({hash:'pbkdf2-test-'+password,salt:'test-salt'}),getAdministrativeContext:async()=>({db:DB,id:actorId,role:actorRole,status:'active'})};
+globalThis.__adminUserTest={env:{DB},AppError,hashPassword:async password=>({hash:'pbkdf2-test-'+password,salt:'test-salt'}),getAdministrativeContext:async()=>({db:DB,id:actorId,role:actorRole,status:'active'})};
 const source=(await readFile(new URL('../lib/admin-user-management.ts',import.meta.url),'utf8'))
  .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__adminUserTest.env;')
- .replace("import { AuthError, hashPassword } from './auth';",'const {AuthError,hashPassword}=globalThis.__adminUserTest;')
+ .replace("import { hashPassword } from './auth';",'const {hashPassword}=globalThis.__adminUserTest;')
+ .replace("import { AppError } from './event-service';",'const {AppError}=globalThis.__adminUserTest;')
  .replace("import { getAdministrativeContext } from './event-service';",'const {getAdministrativeContext}=globalThis.__adminUserTest;');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const service=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
