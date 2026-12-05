@@ -289,12 +289,12 @@ export function splitSqlStatements(sqlInput) {
   const output = [];
   let start=0, single=false, double=false, backtick=false, bracket=false, lineComment=false, blockComment=false;
   let trigger=false, triggerBlock=0, caseDepth=0;
-  const isTrigger = position => /^\\s*(?:(?:--[^\\n]*(?:\\n|$))|(?:\\/\\*[\\s\\S]*?\\*\\/\\s*))*CREATE\\s+(?:(?:TEMP|TEMPORARY)\\s+)?TRIGGER\\b/i.test(sql.slice(position));
+  const isTrigger = position => /^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER\b/i.test(sql.slice(position));
   trigger = isTrigger(0);
   const push = end => { const value=sql.slice(start,end).trim(); if(value)output.push(value); start=end; trigger=isTrigger(start); triggerBlock=0; caseDepth=0; };
   for(let i=0;i<sql.length;i++){
     const ch=sql[i], next=sql[i+1];
-    if(lineComment){if(ch==='\\n')lineComment=false;continue;}
+    if(lineComment){if(ch==='\n')lineComment=false;continue;}
     if(blockComment){if(ch==='*'&&next==='/'){blockComment=false;i++;}continue;}
     if(!single&&!double&&!backtick&&!bracket){if(ch==='-'&&next==='-'){lineComment=true;i++;continue;}if(ch==='/'&&next==='*'){blockComment=true;i++;continue;}}
     if(single){if(ch===\"'\"&&next===\"'\"){i++;continue;}if(ch===\"'\")single=false;continue;}
@@ -310,13 +310,13 @@ export function splitSqlStatements(sqlInput) {
 }
 
 function classifySqlStatement(source,index){
-  const clean=source.replace(/^(?:(?:--[^\\n]*(?:\\n|$))|(?:\\/\\*[\\s\\S]*?\\*\\/\\s*))*/,'').trim();
-  const patterns=[[/^(CREATE\\s+TABLE)\\b/i,'CREATE TABLE'],[/^(INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO)\\b/i,'INSERT INTO'],[/^(CREATE\\s+(?:UNIQUE\\s+)?INDEX)\\b/i,'CREATE INDEX'],[/^(CREATE\\s+(?:(?:TEMP|TEMPORARY)\\s+)?TRIGGER)\\b/i,'CREATE TRIGGER'],[/^(CREATE\\s+VIEW)\\b/i,'CREATE VIEW'],[/^(PRAGMA)\\b/i,'PRAGMA'],[/^(BEGIN)\\b/i,'BEGIN'],[/^(COMMIT)\\b/i,'COMMIT'],[/^(ROLLBACK)\\b/i,'ROLLBACK'],[/^(END)\\b/i,'END'],[/^(DELETE\\s+FROM)\\b/i,'DELETE FROM'],[/^(UPDATE)\\b/i,'UPDATE']];
+  const clean=source.replace(/^(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*/,'').trim();
+  const patterns=[[/^(CREATE\s+TABLE)\b/i,'CREATE TABLE'],[/^(INSERT(?:\s+OR\s+\w+)?\s+INTO)\b/i,'INSERT INTO'],[/^(CREATE\s+(?:UNIQUE\s+)?INDEX)\b/i,'CREATE INDEX'],[/^(CREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?TRIGGER)\b/i,'CREATE TRIGGER'],[/^(CREATE\s+VIEW)\b/i,'CREATE VIEW'],[/^(PRAGMA)\b/i,'PRAGMA'],[/^(BEGIN)\b/i,'BEGIN'],[/^(COMMIT)\b/i,'COMMIT'],[/^(ROLLBACK)\b/i,'ROLLBACK'],[/^(END)\b/i,'END'],[/^(DELETE\s+FROM)\b/i,'DELETE FROM'],[/^(UPDATE)\b/i,'UPDATE']];
   let kind='OTHER';for(const [pattern,label] of patterns){if(pattern.test(clean)){kind=label;break;}}
-  const match=/^(?:CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?|INSERT(?:\\s+OR\\s+\\w+)?\\s+INTO|DELETE\\s+FROM|DROP\\s+TABLE(?:\\s+IF\\s+EXISTS)?)\\s+((?:\"[^\"]+\"|\\x60[^\\x60]+\\x60|\\[[^\\]]+\\]|[A-Za-z_][\\w$]*)(?:\\s*\\.\\s*(?:\"[^\"]+\"|\\x60[^\\x60]+\\x60|\\[[^\\]]+\\]|[A-Za-z_][\\w$]*))?)/i.exec(clean);
-  const table=match?match[1].split('.').pop().replace(/^[\"\\x60[]|[\"\\x60\\]]$/g,''):null;
-  const parents=kind==='CREATE TABLE'?[...clean.matchAll(/\\bREFERENCES\\s+(?:\"([^\"]+)\"|\\x60([^\\x60]+)\\x60|\\[([^\\]]+)\\]|([A-Za-z_][\\w$]*))/gi)].map(x=>(x[1]||x[2]||x[3]||x[4]).toLowerCase()):[];
-  return {index,kind,table,parents:[...new Set(parents)],bytes:Buffer.byteLength(source),hasMainQualifier:/\\bmain\\s*\\./i.test(clean),source};
+  const match=/^(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT(?:\s+OR\s+\w+)?\s+INTO|DELETE\s+FROM|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+((?:\"[^\"]+\"|\x60[^\x60]+\x60|\[[^\]]+\]|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:\"[^\"]+\"|\x60[^\x60]+\x60|\[[^\]]+\]|[A-Za-z_][\w$]*))?)/i.exec(clean);
+  const table=match?match[1].split('.').pop().replace(/^[\"\x60[]|[\"\x60\]]$/g,''):null;
+  const parents=kind==='CREATE TABLE'?[...clean.matchAll(/\bREFERENCES\s+(?:\"([^\"]+)\"|\x60([^\x60]+)\x60|\[([^\]]+)\]|([A-Za-z_][\w$]*))/gi)].map(x=>(x[1]||x[2]||x[3]||x[4]).toLowerCase()):[];
+  return {index,kind,table,parents:[...new Set(parents)],bytes:Buffer.byteLength(source),hasMainQualifier:/\bmain\s*\./i.test(clean),source};
 }
 
 export function summarizeSqlStatements(sqlInput) {
@@ -337,7 +337,7 @@ export function buildRestoreSql(sqlInput){
   const statements=splitSqlStatements(sqlInput).map((source,index)=>classifySqlStatement(source,index+1));
   const groups={pragma:[],tables:[],deletes:[],inserts:[],sequence:[],indexes:[],triggers:[],views:[],updates:[],other:[]};
   for(const item of statements){
-    if(item.kind==='PRAGMA'){if(/^PRAGMA\\s+foreign_keys\\s*=/i.test(item.source)||/^PRAGMA\\s+defer_foreign_keys\\s*=/i.test(item.source))continue;groups.pragma.push(item.source);continue;}
+    if(item.kind==='PRAGMA'){if(/^PRAGMA\s+foreign_keys\s*=/i.test(item.source)||/^PRAGMA\s+defer_foreign_keys\s*=/i.test(item.source))continue;groups.pragma.push(item.source);continue;}
     if(item.kind==='BEGIN'||item.kind==='COMMIT'||item.kind==='END'){continue;}
     if(item.kind==='CREATE TABLE'){groups.tables.push(item.source);continue;}
     if(item.kind==='DELETE FROM'){groups.deletes.push(item.source);continue;}
@@ -351,7 +351,7 @@ export function buildRestoreSql(sqlInput){
   }
   if(!groups.tables.length)throw new Error('В SQL-архиве не найдены CREATE TABLE.');
   if(groups.other.length)throw new Error('SQL-экспорт содержит неизвестные операторы; импорт не перестраивался. Запустите inspect и проверьте экспорт.');
-  return ['PRAGMA defer_foreign_keys=ON;',...groups.pragma,...groups.tables,...groups.deletes,...groups.inserts,...groups.sequence,...groups.updates,...groups.indexes,...groups.triggers,...groups.views].join('\\n\\n')+'\\n';
+  return ['PRAGMA defer_foreign_keys=ON;',...groups.pragma,...groups.tables,...groups.deletes,...groups.inserts,...groups.sequence,...groups.updates,...groups.indexes,...groups.triggers,...groups.views].join('\n\n')+'\n';
 }
 async function inspectCommand(filePath) {
   if (!filePath) throw new Error('Укажите путь к .pbbackup архиву.');
