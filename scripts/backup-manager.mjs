@@ -297,7 +297,7 @@ export function summarizeSqlStatements(sqlInput) {
     const match = /^(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|INSERT(?:\s+OR\s+\w+)?\s+INTO|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+((?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|\`[^\`]+\`|\[[^\]]+\]|[A-Za-z_][\w$]*))?)/i.exec(clean);
     if (match) table = match[1].split('.').pop().replace(/^["\`[]|["\`\]]$/g,'');
     statements.push({ index: statements.length + 1, kind, table, bytes: Buffer.byteLength(source), hasMainQualifier: /\bmain\s*\./i.test(clean) });
-    start = end + 1;
+    start = end;
   };
   for (let i = 0; i < sql.length; i++) {
     const ch=sql[i], next=sql[i+1];
