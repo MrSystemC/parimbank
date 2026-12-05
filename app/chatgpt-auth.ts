@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export type ChatGPTUser = {
@@ -8,31 +7,16 @@ export type ChatGPTUser = {
   fullName: string | null;
 };
 
-const USER_ID_HEADER = "oai-authenticated-user-id";
-const USER_EMAIL_HEADER = "oai-authenticated-user-email";
-const USER_FULL_NAME_HEADER = "oai-authenticated-user-full-name";
-const USER_FULL_NAME_ENCODING_HEADER = "oai-authenticated-user-full-name-encoding";
-const PERCENT_ENCODED_UTF8 = "percent-encoded-utf-8";
 const SIGN_IN_PATH = "/signin-with-chatgpt";
 const SIGN_OUT_PATH = "/signout-with-chatgpt";
 const CALLBACK_PATH = "/callback";
 
 /**
- * Compatibility adapter for older service fixtures. Production authentication
- * is local username/password and is loaded lazily to avoid any ChatGPT provider.
+ * Production identity comes exclusively from the application's server-side
+ * HttpOnly session cookie. Request headers are client-controlled on a public
+ * Worker and must never establish an authenticated identity.
  */
 export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
-  const requestHeaders = await headers();
-  const userId = requestHeaders.get(USER_ID_HEADER);
-  const email = requestHeaders.get(USER_EMAIL_HEADER);
-  if (userId || email) {
-    if (!userId || !email) return null;
-    const encodedFullName = requestHeaders.get(USER_FULL_NAME_HEADER);
-    const fullName = encodedFullName && requestHeaders.get(USER_FULL_NAME_ENCODING_HEADER) === PERCENT_ENCODED_UTF8
-      ? safeDecodeURIComponent(encodedFullName)
-      : null;
-    return { userId, displayName: fullName ?? email, email, fullName };
-  }
   try {
     const localAuth = await import("@/lib/auth");
     return await localAuth.getAuthenticatedUser();
