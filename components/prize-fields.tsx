@@ -25,10 +25,10 @@ type Props = {
  identityLocked?:boolean;
  onReadyChange?:(ready:boolean)=>void;
 };
-const MAX_SIZE=5*1024*1024;
+const MAX_SIZE=1_500_000;
 const ALLOWED_TYPES=new Set(['image/jpeg','image/png','image/webp']);
-function fileError(file:File){if(!ALLOWED_TYPES.has(file.type))return 'Выберите изображение в формате JPEG, PNG или WebP.';if(file.size>MAX_SIZE)return 'Файл слишком большой. Максимальный размер — 5 МБ.';if(file.size===0)return 'Файл пустой. Выберите другое изображение.';return ''}
-function sizeLabel(size:number){return size>=1024*1024?`${(size/(1024*1024)).toLocaleString('ru-RU',{maximumFractionDigits:1})} МБ`:`${Math.max(1,Math.round(size/1024))} КБ`}
+function fileError(file:File){if(!ALLOWED_TYPES.has(file.type))return 'Выберите изображение в формате JPEG, PNG или WebP.';if(file.size>MAX_SIZE)return 'Файл слишком большой. Максимальный размер — 1,5 МБ (1 500 000 байт).';if(file.size===0)return 'Файл пустой. Выберите другое изображение.';return ''}
+function sizeLabel(size:number){return size>=1_000_000?`${(size/1_000_000).toLocaleString('ru-RU',{maximumFractionDigits:2})} МБ`:`${Math.max(1,Math.round(size/1_000))} КБ`}
 
 /** Uploads to the server before the parent event form can be submitted. */
 export function PrizeFields({defaultPrizeType='Товар',defaultPrizeName='',defaultImageId=null,defaultImageUrl=null,disabled=false,identityLocked=false,onReadyChange}:Props){
@@ -68,7 +68,7 @@ export function PrizeFields({defaultPrizeType='Товар',defaultPrizeName='',d
   <input type="hidden" name="imageId" value={identityLocked?(defaultImageId||''):image.imageId}/><input type="hidden" name="imageUploadState" value={state}/>
   <div className={`pf-upload ${state==='error'?'has-error':''}`}>
   <div className="pf-preview">{preview?<img src={preview} alt="Предпросмотр изображения приза"/>:<div className="pf-image-empty"><ImageIcon size={32}/><span>Фото приза</span></div>}{state==='uploading'&&<span className="pf-upload-overlay"><LoaderCircle size={25} className="spin"/><span>Загружаем…</span></span>}</div>
-   <div className="pf-upload-info"><b>{selectedFile?selectedFile.name:image.imageId?'Изображение загружено':image.imageUrl?'Текущее изображение':identityLocked?'Изображение не задано':'Добавьте изображение с устройства'}</b><p id={helpId}>{identityLocked?'Фото приза зафиксировано':selectedFile?sizeLabel(selectedFile.size):'JPEG, PNG или WebP · до 5 МБ'}</p>
+   <div className="pf-upload-info"><b>{selectedFile?selectedFile.name:image.imageId?'Изображение загружено':image.imageUrl?'Текущее изображение':identityLocked?'Изображение не задано':'Добавьте изображение с устройства'}</b><p id={helpId}>{identityLocked?'Фото приза зафиксировано':selectedFile?sizeLabel(selectedFile.size):'JPEG, PNG или WebP · до 1,5 МБ'}</p>
     <input id={inputId} ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="pf-file-input" disabled={disabled||identityLocked} tabIndex={-1} aria-label="Выбрать изображение приза" aria-describedby={`${helpId}${error?' '+errorId:''}`} onChange={event=>{const file=event.currentTarget.files?.[0];if(file)void upload(file)}}/>
     {!identityLocked&&<div className="pf-upload-actions"><button ref={chooseRef} type="button" className="pf-choose" disabled={disabled||identityLocked} onClick={()=>fileRef.current?.click()}><Upload size={15}/>{preview||selectedFile?'Выбрать другое':'Выбрать файл'}</button>{state==='error'&&selectedFile&&!fileError(selectedFile)&&<button type="button" className="pf-action" disabled={disabled||identityLocked} onClick={()=>void upload(selectedFile)}><RefreshCw size={14}/>Повторить</button>}{selectedFile?<button type="button" className="pf-action" disabled={disabled||identityLocked} onClick={cancelSelected}><X size={14}/>{image.imageUrl?'Отменить замену':'Отменить выбор'}</button>:image.imageUrl&&<button type="button" className="pf-action pf-remove" disabled={disabled||identityLocked} onClick={removeImage}><Trash2 size={14}/>Удалить</button>}</div>}
     {identityLocked&&<span className="pf-ready"><LockKeyhole size={13}/>Изменение приза недоступно</span>}{!identityLocked&&state==='idle'&&image.imageId&&<span className="pf-ready"><CheckCircle2 size={13}/>Готово к сохранению</span>}{state==='uploading'&&<span className="pf-status" role="status">Загружаем файл. Сохранение станет доступно после завершения.</span>}
