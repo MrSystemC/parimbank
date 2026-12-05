@@ -43,7 +43,7 @@ const sign=async (nonce,signingKey=pair.privateKey,overrides={})=>{
  const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signingKey,new TextEncoder().encode(input));
  return input+'.'+Buffer.from(signature).toString('base64url');
 };
-let nextTokenFactory=null,tokenCalls=0,tokenVerifier='';
+let nextTokenFactory=null,tokenCalls=0,tokenVerifier='',activeNonce='';
 globalThis.fetch=async (input,init)=>{
  const url=String(input);
  if(url==='https://oauth.telegram.org/.well-known/jwks.json')return Response.json({keys:[jwk]});
@@ -51,8 +51,7 @@ globalThis.fetch=async (input,init)=>{
   tokenCalls++;
   const form=new URLSearchParams(init.body);
   tokenVerifier=form.get('code_verifier')||'';
-  const nonce=database.prepare('SELECT nonce FROM telegram_login_states WHERE expires_at>? ORDER BY created_at DESC LIMIT 1').get(Date.now())?.nonce||'';
-  const id_token=await nextTokenFactory(nonce);
+  const id_token=await nextTokenFactory(activeNonce);
   return Response.json({access_token:'opaque-test-token',token_type:'Bearer',expires_in:3600,id_token});
  }
  throw new Error('Unexpected network request '+url);
@@ -65,6 +64,9 @@ async function begin(returnTo='/'){
  assert.equal(authUrl.searchParams.get('client_id'),runtime.TELEGRAM_LOGIN_CLIENT_ID);
  assert.equal(authUrl.searchParams.get('response_type'),'code');
  assert.equal(authUrl.searchParams.get('code_challenge_method'),'S256');
+ const stateHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(authUrl.searchParams.get('state')))).toString('hex');
+ activeNonce=database.prepare('SELECT nonce FROM telegram_login_states WHERE state_hash=?').get(stateHash)?.nonce||'';
+ assert.ok(activeNonce);
  return authUrl;
 }
 async function callback(authUrl,code='one'){
