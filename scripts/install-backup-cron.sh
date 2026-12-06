@@ -2,6 +2,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="${HOME}/.config/parimbank/backup.env"
+if [[ ! -f "$CONFIG" ]]; then
+  echo "Не найден $CONFIG. Сначала настройте Backup Manager." >&2
+  exit 1
+fi
+set -a
+# shellcheck disable=SC1090
+source "$CONFIG"
+set +a
 BACKUP_DIR="${PARIMBANK_BACKUP_DIR:-$HOME/ParIMBANK-backups}"
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
