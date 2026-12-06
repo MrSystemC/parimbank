@@ -444,6 +444,11 @@ export function summarizeSqlStatements(sqlInput) {
   };
 }
 
+export function buildRestoreTableCountSql() {
+  // Exclude SQLite's internal AUTOINCREMENT table and Cloudflare's internal KV tables.
+  return "SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name <> 'sqlite_sequence' AND substr(name,1,4) <> '_cf_'";
+}
+
 export function buildRestoreSql(sqlInput) {
   const statements = splitSqlStatements(sqlInput).map((source, index) => classifySqlStatement(source, index + 1));
   const groups = { pragma: [], tables: [], deletes: [], inserts: [], sequence: [], indexes: [], triggers: [], views: [], updates: [], other: [] };
@@ -542,7 +547,7 @@ async function restoreCommand(filePath, targetName, confirmed) {
     const restoreSql=buildRestoreSql(backup.sql);
     await writePrivate(sqlPath,restoreSql);
     runWrangler(['d1','execute',targetName,'--remote',`--file=${sqlPath}`,'--yes',...safeFlags]);
-    const schemaCheck = runWrangler(['d1','execute',targetName,'--remote','--json','--command',"SELECT COUNT(*) AS table_count FROM sqlite_schema WHERE type='table' AND name NOT LIKE '_cf_%'",...safeFlags],{json:true});
+    const schemaCheck = runWrangler(['d1','execute',targetName,'--remote','--json','--command',buildRestoreTableCountSql(),...safeFlags],{json:true});
     const actualTables = findNumber(schemaCheck,'table_count');
     const expectedTables = summarizeSqlStatements(backup.sql).createTableCount;
     if (actualTables !== expectedTables) throw new Error(`Проверка восстановления не пройдена: ожидалось таблиц ${expectedTables}, найдено ${actualTables ?? 'неизвестно'}.`);
