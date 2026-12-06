@@ -21,4 +21,8 @@ if [[ -z "${PARIMBANK_BACKUP_PASSPHRASE:-}" ]]; then
 fi
 
 cd "$ROOT"
-exec node scripts/backup-manager.mjs backup
+node scripts/backup-manager.mjs backup
+
+# If the USB volume is mounted and explicitly marked, copy the newest
+# verified archive and its manifest. A missing USB never fails the local backup.
+bash "$ROOT/scripts/backup-usb-sync.sh"
