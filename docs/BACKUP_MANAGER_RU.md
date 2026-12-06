@@ -38,7 +38,9 @@ nano "$HOME/.config/parimbank/backup.env"
 ```bash
 PARIMBANK_BACKUP_PASSPHRASE='ВСТАВЬТЕ_СЮДА_СГЕНЕРИРОВАННУЮ_ФРАЗУ'
 PARIMBANK_D1_DATABASE_NAME='parimbank-production'
-PARIMBANK_D1_DATABASE_ID='adae3cbe-0796-4307-84cb-ffee17f69811'\n# Заполняется позже, когда USB-флешка будет подключена и её путь проверен.\n# PARIMBANK_USB_BACKUP_DIR='/storage/XXXX-XXXX/ParIMBANK/Backups'
+PARIMBANK_D1_DATABASE_ID='adae3cbe-0796-4307-84cb-ffee17f69811'
+# Заполняется позже, когда USB-флешка будет подключена и её путь проверен.
+# PARIMBANK_USB_BACKUP_DIR='/storage/XXXX-XXXX/ParIMBANK/Backups'
 # Необязательно: отдельная папка, если доступна память телефона.
 # PARIMBANK_BACKUP_DIR='/sdcard/ParIMBANK-backups'
 ```
