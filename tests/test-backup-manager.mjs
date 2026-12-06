@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createBackupArtifact, openBackupArtifact, pruneBackups, verifyBackupFile, findOversizedSqlStatements, createBackupWranglerConfig, summarizeSqlStatements, splitSqlStatements, buildRestoreSql } from '../scripts/backup-manager.mjs';
+import { createBackupArtifact, openBackupArtifact, pruneBackups, verifyBackupFile, findOversizedSqlStatements, createBackupWranglerConfig, summarizeSqlStatements, splitSqlStatements, buildRestoreSql, buildRestoreTableCountSql } from '../scripts/backup-manager.mjs';
 
 const passphrase='local-only-test-passphrase-32-chars';
 const sql=Buffer.from("PRAGMA foreign_keys=OFF;\nCREATE TABLE users(id TEXT PRIMARY KEY, name TEXT);\nINSERT INTO users VALUES('u1','ParIMBANK');\nCREATE TABLE prize_images(id TEXT, image_data BLOB);\nINSERT INTO prize_images VALUES('img1',X'00FF10AA');\n");
@@ -34,6 +34,10 @@ const badSqlOrder=summarizeSqlStatements("INSERT INTO users VALUES('1'); CREATE 
 assert.deepEqual(badSqlOrder.orderErrors,[{index:1,table:'users',issue:'INSERT_BEFORE_CREATE'}]);
 const fkOrder=summarizeSqlStatements("CREATE TABLE child(id TEXT, owner_id TEXT REFERENCES users(id)); INSERT INTO child VALUES('c','u'); CREATE TABLE users(id TEXT);");
 assert.deepEqual(fkOrder.foreignKeyOrderErrors,[{index:2,table:'child',parent:'users',issue:'INSERT_BEFORE_PARENT_CREATE'}]);
+const restoreTableCountSql=buildRestoreTableCountSql();
+assert.match(restoreTableCountSql,/name <> 'sqlite_sequence'/,'Restore verification must exclude SQLite internal sqlite_sequence table');
+assert.match(restoreTableCountSql,/substr\(name,1,4\) <> '_cf_'/,'Restore verification must exclude Cloudflare internal tables by exact prefix');
+assert.doesNotMatch(restoreTableCountSql,/name NOT LIKE '_cf_%'/,'Avoid wildcard underscore matching in internal-table filter');
 const restoreDump="PRAGMA foreign_keys=OFF; BEGIN TRANSACTION; CREATE TABLE child(id TEXT, owner_id TEXT REFERENCES parent(id)); INSERT INTO child VALUES('c','p'); CREATE TABLE parent(id TEXT PRIMARY KEY); INSERT INTO parent VALUES('p'); CREATE TRIGGER trg AFTER INSERT ON parent BEGIN INSERT INTO child VALUES(NEW.id,NEW.id); UPDATE parent SET id=NEW.id WHERE id=NEW.id; END; CREATE INDEX child_idx ON child(id); COMMIT; PRAGMA foreign_keys=ON;";
 const reordered=buildRestoreSql(restoreDump);
 assert(reordered.indexOf('CREATE TABLE child')<reordered.indexOf('CREATE TABLE parent'),'All schemas are created before any rows');
