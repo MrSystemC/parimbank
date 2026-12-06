@@ -57,6 +57,14 @@ cd "$ROOT"
 node scripts/backup-manager.mjs verify "$latest"
 
 base="${latest##*/}"
+if [[ -f "$USB_DIR/$base" && -f "$USB_DIR/$base.json" ]] &&
+   cmp -s -- "$latest" "$USB_DIR/$base" &&
+   cmp -s -- "$manifest" "$USB_DIR/$base.json"; then
+  node scripts/backup-manager.mjs verify "$USB_DIR/$base"
+  echo "USB уже содержит актуальную проверенную копию: $base"
+  exit 0
+fi
+
 tmpdir="$(mktemp -d "$USB_DIR/.parimbank-copy.XXXXXX")"
 cleanup() { rm -rf -- "$tmpdir"; }
 trap cleanup EXIT
