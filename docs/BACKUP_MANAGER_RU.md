@@ -39,6 +39,8 @@ nano "$HOME/.config/parimbank/backup.env"
 PARIMBANK_BACKUP_PASSPHRASE='ВСТАВЬТЕ_СЮДА_СГЕНЕРИРОВАННУЮ_ФРАЗУ'
 PARIMBANK_D1_DATABASE_NAME='parimbank-production'
 PARIMBANK_D1_DATABASE_ID='adae3cbe-0796-4307-84cb-ffee17f69811'
+# Заполняется позже, когда USB-флешка будет подключена и её путь проверен.
+# PARIMBANK_USB_BACKUP_DIR='/storage/XXXX-XXXX/ParIMBANK/Backups'
 # Необязательно: отдельная папка, если доступна память телефона.
 # PARIMBANK_BACKUP_DIR='/sdcard/ParIMBANK-backups'
 ```
@@ -129,24 +131,34 @@ npm run backup:restore -- "$HOME/ParIMBANK-backups/ИМЯ_АРХИВА.pbbackup"
 bash scripts/backup-daily.sh
 ```
 
-Для ежедневного запуска в Debian/Termux можно использовать cron:
+Для установки расписания используйте готовый установщик:
 
 ```bash
-mkdir -p "$HOME/ParIMBANK-backups"
 apt update
 apt install -y cron
-crontab -e
+npm run backup:schedule
+cron
+crontab -l
 ```
 
-Добавьте строку (замените путь, если каталог проекта отличается):
+Установщик добавляет два задания, не трогая остальные записи crontab:
+- ежедневно в 03:00 по часовому поясу Debian/cron — создать новую зашифрованную копию, проверить AES-256-GCM/SHA-256 и выполнить локальную ротацию старше 30 дней;
+- каждые 30 минут — проверить, подключён ли явно настроенный USB-носитель, и если да, скопировать на него самый свежий архив вместе с манифестом, затем повторно проверить архив на флешке.
 
-```cron
-0 3 * * * /bin/bash /data/data/com.termux/files/home/ParIMBA-production-src/scripts/backup-daily.sh >> /root/ParIMBANK-backups/backup.log 2>&1
-```
+Ручной запуск: `bash scripts/backup-daily.sh`. Проверка USB: `npm run backup:usb-sync`. Логи: `$HOME/ParIMBANK-backups/backup.log` и `$HOME/ParIMBANK-backups/usb-sync.log`.
 
-Запустите cron в Debian командой `cron`. Чтобы расписание работало после перезапуска телефона, настройте запуск Debian/cron через Termux:Boot и исключите Termux из оптимизации батареи Android. Сначала проверьте ручной запуск `bash scripts/backup-daily.sh`, затем проверьте, что cron действительно создаёт новый архив.
+Чтобы расписание переживало перезапуск телефона, настройте запуск Debian и cron через Termux:Boot и исключите Termux из оптимизации батареи Android. Android может приостанавливать приложения в фоне: cron не гарантирует запуск при выключенном телефоне, разряженной батарее или принудительной остановке Termux. USB-синхронизация выполняется в пределах 30 минут после подключения, если cron работает.
 
-Android может приостанавливать приложения в фоне. Ежедневный cron на телефоне не является гарантией работы при выключенном телефоне, разряженной батарее или принудительной остановке Termux.
+### Настройка USB-флешки (выполняется только при её подключении)
+
+1. Подключите флешку через OTG и проверьте путь к ней командой `df -h`. Не форматируйте носитель.
+2. Создайте на самой флешке папку `ParIMBANK/Backups`.
+3. Создайте в этой папке маркер `.parimbank-usb-backup`. Маркер нужен, чтобы скрипт не записывал архивы в одноимённую папку внутренней памяти, если флешка отключена.
+4. Добавьте точный проверенный путь в приватный `~/.config/parimbank/backup.env`, например `PARIMBANK_USB_BACKUP_DIR='/storage/XXXX-XXXX/ParIMBANK/Backups'`. Не используйте примерный UUID: подставьте фактический путь из `df -h`.
+5. Выполните `npm run backup:usb-sync`. Скрипт проверит исходный архив, скопирует архив и JSON-манифест через временную папку, атомарно перенесёт файлы и проверит копию на флешке.
+6. При отключённой флешке синхронизация безопасно пропускается. Скрипт не форматирует носитель и не удаляет старые USB-копии.
+
+Парольная фраза не копируется на флешку. Храните её отдельно и в безопасном месте.
 
 ## 6. Важные ограничения и правила хранения
 
@@ -167,4 +179,4 @@ Android может приостанавливать приложения в фо
 | Проверить копию | `npm run backup:verify -- <file.pbbackup>` |
 | Диагностика SQL без вывода данных | `npm run backup:inspect -- <file.pbbackup>` |
 | Восстановить в тестовую D1 | `npm run backup:restore -- <file.pbbackup> --target-db parimbank-restore-test --confirm-target` |
-| Запуск обёртки для cron | `bash scripts/backup-daily.sh` |
+| Запуск ежедневной копии | `bash scripts/backup-daily.sh` |\n| Установить расписание cron | `npm run backup:schedule` |\n| Синхронизировать последнюю копию на USB | `npm run backup:usb-sync` |

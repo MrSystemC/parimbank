@@ -22,7 +22,9 @@
     "backup:list": "node scripts/backup-manager.mjs list",
     "backup:verify": "node scripts/backup-manager.mjs verify",
     "backup:restore": "node scripts/backup-manager.mjs restore",
-    "backup:inspect": "node scripts/backup-manager.mjs inspect"
+    "backup:inspect": "node scripts/backup-manager.mjs inspect",
+    "backup:usb-sync": "bash scripts/backup-usb-sync.sh",
+    "backup:schedule": "bash scripts/install-backup-cron.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
