@@ -29,8 +29,8 @@ async function enqueueDueRun(db:D1Database,config:EventAutomationConfig,now:numb
   const list=targets(config);
   await db.prepare(`INSERT OR IGNORE INTO event_automation_runs(id,scheduled_for,status,template_json,total_jobs,created_at)
     VALUES(?,?,'queued',?,?,?)`).bind(runId,scheduledFor,JSON.stringify(config.template),list.length,now).run();
-  for(let offset=0;offset<list.length;offset+=200) {
-    const chunk=list.slice(offset,offset+200),values:string[]=[];
+  for(let offset=0;offset<list.length;offset+=100) {
+    const chunk=list.slice(offset,offset+100),values:string[]=[];
     const params:unknown[]=[];
     for(const target of chunk) {
       values.push('(?,?,?,?,?)');
