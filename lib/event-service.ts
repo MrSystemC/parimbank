@@ -425,11 +425,11 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
         const statements:D1PreparedStatement[]=[
           db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
+          audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name),
           db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
         ];
         for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(replacement,row.category,id));
         if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
-        statements.push(audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name));
         const result=await db.batch(statements);
         if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
         break;
