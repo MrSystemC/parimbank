@@ -585,7 +585,7 @@ case 'createEvent': {
         requireStaff(ctx);const eventId=requiredString(body.eventId,'Розыгрыш',100),reason=requiredString(body.reason,'Причина',500);
         if(!['active','paused','cancelled'].includes(body.status)) throw new AppError('Недопустимый статус.');
         if(LEGACY_SEED_IDS.has(eventId)&&body.status==='active')throw new AppError('Архивный розыгрыш нельзя возобновить. Создайте новый.',409);
-        const e=await db.prepare('SELECT id,status,title,is_demo FROM events WHERE id=?').bind(eventId).first<Row>();if(!e) throw new AppError('Розыгрыш не найден.',404);if(archivedEvent(e)&&body.status==='active')throw new AppError('Архивный розыгрыш нельзя возобновить. Создайте новый.',409);if(e.status===body.status) break;
+        const e=await db.prepare('SELECT id,status,title,is_demo FROM events WHERE id=?').bind(eventId).first<Row>();if(!e) throw new AppError('Розыгрыш не найден.',404);if(archivedEvent(e)&&body.status==='active')throw new AppError('Архивный розыгрыш нельзя возобновить. Создайте новый.',409);if(e.status==='completed'&&body.status==='cancelled'&&String(e.id).startsWith('auto-'))throw new AppError('Аннулировать завершённый автоматический розыгрыш может только владелец или администратор через раздел «Автоматизация».',403);if(e.status===body.status) break;
         await db.batch([db.prepare('UPDATE events SET status=? WHERE id=?').bind(body.status,eventId),audit(ctx,`event.${body.status}`,eventId,`${e.title}: ${reason}`)]);break;
       }
       case 'readNotifications': await db.prepare('UPDATE notifications SET read=1 WHERE user_id=? AND read=0').bind(id).run();break;
