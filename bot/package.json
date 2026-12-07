@@ -16,7 +16,7 @@
     "deploy": "wrangler deploy --config wrangler.jsonc"
   },
   "devDependencies": {
-    "wrangler": "4.92.0",
-    "miniflare": "4.20260515.0"
+    "wrangler": "4.171.1",
+    "miniflare": "5.20261203.0-beta"
   }
 }
