@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
-import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread, SiteContent, EventAutomationConfig } from './event-types';
+import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread, SiteContent, EventAutomationConfig, EventAutomationRun } from './event-types';
 import { isValidLocation, REGIONS, getCities } from './regions';
 import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';
 
@@ -149,7 +149,7 @@ async function state(ctx:Context):Promise<AppState> {
   const {db,id,isAdmin,isOwner,role}=ctx;
   const financial=isAdmin && ['owner','admin'].includes(role);
   const empty=()=>Promise.resolve({results:[] as Row[]});
-  const [user,ev,tk,rq,nt,lg,us,ct,st,at,au,pt,stats,config,categoryNames,siteContent,eventAutomation]=await Promise.all([
+  const [user,ev,tk,rq,nt,lg,us,ct,st,at,au,pt,stats,config,categoryNames,siteContent,eventAutomation,automationRunRows]=await Promise.all([
     db.prepare('SELECT id,name,balance,status FROM users WHERE id=?').bind(id).first<Row>(),
     db.prepare(`SELECT e.*,u.name AS winner_name,u.is_demo AS winner_is_demo,(SELECT COUNT(*) FROM tickets real_t JOIN users real_u ON real_u.id=real_t.user_id WHERE real_t.event_id=e.id AND real_u.is_demo=0) AS real_ticket_count FROM events e LEFT JOIN users u ON e.winner_user_id=u.id WHERE e.id NOT IN (${LEGACY_SEED_SQL}) OR EXISTS (SELECT 1 FROM purchases p JOIN users pu ON pu.id=p.user_id WHERE p.event_id=e.id AND pu.is_demo=0) ORDER BY e.created_at ASC,e.id`).all<Row>(),
     db.prepare('SELECT event_id,number FROM tickets WHERE user_id=? ORDER BY number').bind(id).all<Row>(),
@@ -167,6 +167,7 @@ async function state(ctx:Context):Promise<AppState> {
     getCategories(db),
     getSiteContent(db),
     getEventAutomation(db),
+    isAdmin?db.prepare('SELECT * FROM event_automation_runs ORDER BY scheduled_for DESC LIMIT 10').all<Row>():empty(),
   ]);
   if(!user) throw new AppError('Пользователь не найден.',401);
   const messages=st.results.length?await db.prepare(`SELECT * FROM (SELECT m.*,u.name AS sender_name,ROW_NUMBER() OVER (PARTITION BY m.thread_id ORDER BY m.created_at DESC,m.id DESC) AS rn FROM support_messages m JOIN users u ON u.id=m.sender_id WHERE m.thread_id IN (SELECT id FROM support_threads ${isAdmin?'':'WHERE user_id=?'} ORDER BY updated_at DESC LIMIT 200) ${isAdmin?'':'AND m.internal=0'}) WHERE rn<=101 ORDER BY created_at,id`).bind(...(isAdmin?[]:[id])).all<Row>():{results:[] as Row[]};
@@ -184,7 +185,7 @@ async function state(ctx:Context):Promise<AppState> {
     adminUsers:us.results.map(u=>({id:u.id,name:u.name,balance:u.balance,role:u.is_owner?'owner':u.role,status:u.status,createdAt:iso(u.created_at),ticketCount:u.ticket_count,eventCount:u.event_count})),
     contactMessages:ct.results.map(c=>({id:c.id,userId:c.user_id,userName:c.user_name,eventId:c.event_id,eventTitle:c.event_title,message:c.message,createdAt:iso(c.created_at)})),
     supportThreads:st.results.map(t=>{ const allRows=messages.results.filter(m=>m.thread_id===t.id);const rows=allRows.slice(-100);return {id:t.id,userId:t.user_id,userName:t.user_name,subject:t.subject,eventId:t.event_id,eventTitle:t.event_title,status:t.status,priority:t.priority,unreadCount:unread.results.find(m=>m.thread_id===t.id)?.n||0,hasEarlierMessages:allRows.length>100,historyCursor:rows.length?`${rows[0].created_at}|${rows[0].id}`:null,createdAt:iso(t.created_at),updatedAt:iso(t.updated_at),messages:rows.map(m=>({id:m.id,senderId:m.sender_id,senderName:m.sender_name,isAdmin:!!m.is_admin,internal:!!m.internal,body:m.body,createdAt:iso(m.created_at)}))};}),
-    settings:config,siteContent,eventAutomation,
+    settings:config,siteContent,eventAutomation,automationRuns:automationRunRows.results.map((r):EventAutomationRun=>({id:r.id,scheduledFor:iso(r.scheduled_for),status:r.status,totalJobs:r.total_jobs,createdJobs:r.created_jobs,failedJobs:r.failed_jobs,createdAt:iso(r.created_at),completedAt:r.completed_at?iso(r.completed_at):null})),
     adminTransactions:at.results.map(t=>({id:t.id,userId:t.user_id,userName:t.user_name,label:t.label,amount:t.amount,createdAt:iso(t.created_at)})),
     auditLog:au.results.map(a=>({id:a.id,actorId:a.actor_id,actorName:a.actor_name,action:a.action,targetId:a.target_id,details:a.details,createdAt:iso(a.created_at)})),
     adminParticipants:[...participants.values()],
