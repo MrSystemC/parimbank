@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarClock, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, Globe, Image as ImageIcon, KeyRound, LayoutDashboard, MessageCircle, Palette, Pause, Pencil, Play, Plus, Search, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, Upload, Users, Wallet, X } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarClock, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, Globe, KeyRound, LayoutDashboard, MessageCircle, Palette, Pause, Pencil, Play, Plus, Search, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, Upload, Users, Wallet, X } from 'lucide-react';
 import type { AppEvent, AppState, SiteContent, EventAutomationConfig, EventAutomationRun } from '@/lib/event-types';
 import { REGIONS, getCities } from '@/lib/regions';
 import { RegionCityFields } from '@/components/location-picker';
