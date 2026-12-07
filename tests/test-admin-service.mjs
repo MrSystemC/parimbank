@@ -33,12 +33,12 @@ const citiesJson=await readFile(new URL('../lib/cities-by-region.json',import.me
 regionsSource=regionsSource.replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion = '+citiesJson+';');
 const regionsJs=ts.transpileModule(regionsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const regions=await import('data:text/javascript;base64,'+Buffer.from(regionsJs).toString('base64'));
-globalThis.__eventAdminTest.isValidLocation=regions.isValidLocation;
+globalThis.__eventAdminTest.isValidLocation=regions.isValidLocation; globalThis.__eventAdminTest.REGIONS=regions.REGIONS;
 let source=await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8');
 source=source.replace("import { env } from 'cloudflare:workers';",'const env = globalThis.__eventAdminTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser = globalThis.__eventAdminTest.getIdentity;')
   .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
-  .replace("import { isValidLocation } from './regions';",'const isValidLocation = globalThis.__eventAdminTest.isValidLocation;')
+  .replace("import { isValidLocation, REGIONS } from './regions';",'const isValidLocation = globalThis.__eventAdminTest.isValidLocation; const REGIONS = globalThis.__eventAdminTest.REGIONS;')
   .replaceAll('import.meta.env.DEV','false');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const service=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
