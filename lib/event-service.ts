@@ -16,6 +16,11 @@ const DEFAULT_SITE_CONTENT:SiteContent={
   heroEyebrow:'VAPOR COMMUNITY / LOCAL DROPS',heroTitle:'На своей волне.',
   heroDescription:'Место, где вейп-комьюнити собирается вместе. Выбирай дроп, забирай билеты, следи за результатом.',
   heroPrimaryCta:'Смотреть дропы',heroSecondaryCta:'Как это работает',
+  eventsHeading:'Дропы на твоей частоте',eventsDescription:'Общий вайб, локальные дропы и призы для твоего сетапа.',
+  ticketsEyebrow:'КАЖДЫЙ БИЛЕТ — ВАША ВОЗМОЖНОСТЬ',ticketsTitle:'Мои билеты',ticketsDescription:'Все ваши участия и номера билетов в одном месте.',
+  ticketsEmptyTitle:'Ваш первый билет ещё впереди',ticketsEmptyText:'Выберите понравившийся приз и получите билет за игровые монеты. Его номер сразу появится здесь.',
+  resultsTitle:'Результаты розыгрышей',resultsDescription:'Победитель каждого розыгрыша определяется автоматически и случайно.',
+  footerText:'Бесплатные игровые монеты · Локальное сообщество',
   accentColor:'#caff45',backgroundColor:'#090c10',surfaceColor:'#141b20',
   logoAssetKey:null,heroAssetKey:null,faviconAssetKey:null,
 };
