@@ -17,7 +17,7 @@ globalThis.__prizeEventsTest={env:runtime,getIdentity:async()=>{identityReads++;
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
 .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__prizeEventsTest.env;')
 .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__prizeEventsTest.getIdentity;')
-  .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
+  .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
 .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__prizeEventsTest.isValidLocation;').replaceAll('import.meta.env.DEV','false'));
 const as=(id,name=id)=>{identity={userId:id,email:id+'@example.test',displayName:name,fullName:name};};
 const action=body=>service.performAction(new Request('https://app.test/api/actions',{method:'POST',headers:{'content-type':'application/json',origin:'https://app.test'},body:JSON.stringify(body)}));
