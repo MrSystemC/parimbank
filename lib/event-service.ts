@@ -382,6 +382,9 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(oldKey===newKey)break;
         if(await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(newKey).first())throw new AppError('Категория с таким названием уже существует.',409);
         const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===oldKey);
+        const automationRow=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
+        let updatedAutomation:string|null=null;
+        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===oldKey){cfg.template.category=newName;updatedAutomation=JSON.stringify(cfg)}}catch{}}
         const statements:D1PreparedStatement[]=[
           db.prepare('INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at,is_default,sort_order) VALUES(?,?,?,?,?,?,?)').bind(newKey,newName,id,now(),now(),existing.is_default,existing.sort_order),
           db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(oldKey),
@@ -390,6 +393,7 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
           audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`),
         ];
         for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(newName,row.category));
+        if(updatedAutomation)statements.push(db.prepare("UPDATE app_meta SET value=? WHERE key='event_automation_config'").bind(updatedAutomation));
         await db.batch(statements);
         break;
       }
@@ -403,11 +407,15 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(replacementKey===key)throw new AppError('Выберите другую категорию для переноса розыгрышей.');
         if(replacementKey&&!await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(replacementKey).first())throw new AppError('Категория переноса не найдена.',404);
         const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===key);
-        if(legacy.length&&!replacement)throw new AppError('В этой категории есть розыгрыши. Выберите категорию, в которую их перенести.');
+        const automationRow=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
+        let updatedAutomation:string|null=null,automationUsesCategory=false;
+        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===key){automationUsesCategory=true;if(replacement){cfg.template.category=replacement;updatedAutomation=JSON.stringify(cfg)}}}catch{}}
+        if((legacy.length||automationUsesCategory)&&!replacement)throw new AppError('Эта категория используется розыгрышами или шаблоном автоматизации. Выберите категорию, в которую перенести данные.');
         const statements:D1PreparedStatement[]=[];
         for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(replacement,row.category));
         statements.push(db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(key));
         statements.push(db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(key));
+        if(updatedAutomation)statements.push(db.prepare("UPDATE app_meta SET value=? WHERE key='event_automation_config'").bind(updatedAutomation));
         statements.push(audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name));
         await db.batch(statements);
         break;
