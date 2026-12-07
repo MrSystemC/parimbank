@@ -213,6 +213,9 @@ Cloudflare Worker проверяет расписание каждую мину�
 ### Миграция перед Production-релизом
 Перед развёртыванием версии с этими функциями примените новую D1-миграцию `0010_admin_site_automation.sql` к Production и только затем публикуйте Worker:
 ```bash
-npx wrangler d1 migrations apply parimbank-production --remote
+export PARIMBA_D1_DATABASE_ID=adae3cbe-0796-4307-84cb-ffee17f69811
+export PARIMBA_D1_DATABASE_NAME=parimbank-production
+npm run build
+npx wrangler d1 migrations apply parimbank-production --remote --config dist/server/wrangler.json
 ```
 После применения проверьте наличие таблиц `category_registry`, `site_assets`, `event_automation_runs` и `event_automation_jobs`. Не применяйте миграцию к другой базе по ошибке. До применения миграции новая версия Worker не должна получать Production-трафик.
