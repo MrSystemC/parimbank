@@ -27,7 +27,7 @@ globalThis.__categoryTest={env:{DB,APP_OWNER_EMAIL:'owner@example.test'},getIden
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
   .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__categoryTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__categoryTest.getIdentity;')
-  .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",categorySource.replace(/^export /gm,''))
+  .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",categorySource.replace(/^export /gm,''))
   .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__categoryTest.isValidLocation;')
   .replaceAll('import.meta.env.DEV','false'));
 const action=body=>service.performAction(new Request('https://app.test/api/actions',{method:'POST',headers:{'content-type':'application/json',origin:'https://app.test'},body:JSON.stringify(body)}));
