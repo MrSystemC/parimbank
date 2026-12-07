@@ -126,6 +126,19 @@ assert(revocationInjected);assert.equal(count(),beforeRevocation);assert.equal(a
 console.log('PASS competing canonical insert and write-time staff revocation guard without false audit');
 
 as('owner');
+state=await action({kind:'updateCategory',name:'Электроника',newName:'Гаджеты'});
+assert(state.categories.includes('Гаджеты'));
+assert(!state.categories.includes('Электроника'));
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events WHERE category='Гаджеты'").get().n,1,'Renaming a category must reassign existing events without deleting them');
+state=await action({kind:'deleteCategory',name:'Гаджеты',replacement:'Для дома'});
+assert(!state.categories.includes('Гаджеты'));
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events WHERE category='Для дома'").get().n,1,'Deleting a used category must move its events to the selected replacement');
+await create('Категория для удаления');
+state=await action({kind:'deleteCategory',name:'Категория для удаления'});
+assert(!state.categories.includes('Категория для удаления'));
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM event_categories WHERE normalized_name='категория для удаления'").get().n,0);
+console.log('PASS category rename, delete, event reassignment and audit-safe history preservation');
+
 const insert=database.prepare('INSERT INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)');
 for(let i=0;count()<99;i++)insert.run('заполнение '+i,'Заполнение '+i,'owner',Date.now());
 state=await create('Последнее свободное место');assert.equal(count(),100);assert(state.categories.includes('Последнее свободное место'));
