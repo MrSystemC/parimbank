@@ -395,16 +395,17 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         const automationRow=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
         let updatedAutomation:string|null=null;
         if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===oldKey){cfg.template.category=newName;updatedAutomation=JSON.stringify(cfg)}}catch{}}
+        const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
         const statements:D1PreparedStatement[]=[
-          db.prepare('INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at,is_default,sort_order) VALUES(?,?,?,?,?,?,?)').bind(newKey,newName,id,now(),now(),existing.is_default,existing.sort_order),
-          db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(oldKey),
-          db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(oldKey),
-          db.prepare('INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)').bind(newKey,newName,id,now()),
-          audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`),
+          db.prepare(`UPDATE category_registry SET normalized_name=?,name=?,created_by=?,updated_at=? WHERE normalized_name=? AND ${actorGuard}`).bind(newKey,newName,id,now(),oldKey,id),
+          db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(oldKey,id),
+          db.prepare(`INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) SELECT ?,?,?,? WHERE ${actorGuard}`).bind(newKey,newName,id,now(),id),
         ];
-        for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(newName,row.category));
-        if(updatedAutomation)statements.push(db.prepare("UPDATE app_meta SET value=? WHERE key='event_automation_config'").bind(updatedAutomation));
-        await db.batch(statements);
+        for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(newName,row.category,id));
+        if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
+        statements.push(audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`));
+        const result=await db.batch(statements);
+        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
         break;
       }
       case 'deleteCategory': {
@@ -421,13 +422,16 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         let updatedAutomation:string|null=null,automationUsesCategory=false;
         if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===key){automationUsesCategory=true;if(replacement){cfg.template.category=replacement;updatedAutomation=JSON.stringify(cfg)}}}catch{}}
         if((legacy.length||automationUsesCategory)&&!replacement)throw new AppError('Эта категория используется розыгрышами или шаблоном автоматизации. Выберите категорию, в которую перенести данные.');
-        const statements:D1PreparedStatement[]=[];
-        for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(replacement,row.category));
-        statements.push(db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(key));
-        statements.push(db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(key));
-        if(updatedAutomation)statements.push(db.prepare("UPDATE app_meta SET value=? WHERE key='event_automation_config'").bind(updatedAutomation));
+        const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
+        const statements:D1PreparedStatement[]=[
+          db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
+          db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
+        ];
+        for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(replacement,row.category,id));
+        if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
         statements.push(audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name));
-        await db.batch(statements);
+        const result=await db.batch(statements);
+        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
         break;
       }
       case 'updateSiteContent': {
