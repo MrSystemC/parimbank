@@ -97,7 +97,7 @@ function localDateTime(value:string|null):string {
 }
 
 function SiteEditor({content,canEdit,busy,act}:{content:SiteContent;canEdit:boolean;busy:boolean;act:Act}) {
- const [draft,setDraft]=useState(content),[dirty,setDirty]=useState(false),[uploading,setUploading]=useState(''),[error,setError]=useState('');
+ const [draft,setDraft]=useState(content),[dirty,setDirty]=useState(false),[uploading,setUploading]=useState(''),[error,setError]=useState(''),[assetVersion,setAssetVersion]=useState(Date.now());
  useEffect(()=>{if(!dirty)setDraft(content)},[content,dirty]);
  function update<K extends keyof SiteContent>(key:K,value:SiteContent[K]){setDraft(current=>({...current,[key]:value}));setDirty(true)}
  async function upload(key:'logo'|'hero'|'favicon',file?:File){
@@ -107,13 +107,13 @@ function SiteEditor({content,canEdit,busy,act}:{content:SiteContent;canEdit:bool
    const response=await fetch('/api/site-assets',{method:'POST',body:form});
    const result=await response.json() as {error?:string;url?:string};
    if(!response.ok)throw new Error(result.error||'Не удалось загрузить изображение.');
-   update(key==='logo'?'logoAssetKey':key==='hero'?'heroAssetKey':'faviconAssetKey',key);
+   update(key==='logo'?'logoAssetKey':key==='hero'?'heroAssetKey':'faviconAssetKey',key);setAssetVersion(Date.now());
   }catch(caught){setError(caught instanceof Error?caught.message:'Ошибка загрузки изображения.')}
   finally{setUploading('')}
  }
  async function clear(key:'logo'|'hero'|'favicon'){
   setError('');
-  try{const response=await fetch('/api/site-assets/'+key,{method:'DELETE'});const result=await response.json() as {error?:string};if(!response.ok)throw new Error(result.error||'Не удалось удалить изображение.');update(key==='logo'?'logoAssetKey':key==='hero'?'heroAssetKey':'faviconAssetKey',null)}
+  try{const response=await fetch('/api/site-assets/'+key,{method:'DELETE'});const result=await response.json() as {error?:string};if(!response.ok)throw new Error(result.error||'Не удалось удалить изображение.');update(key==='logo'?'logoAssetKey':key==='hero'?'heroAssetKey':'faviconAssetKey',null);setAssetVersion(Date.now())}
   catch(caught){setError(caught instanceof Error?caught.message:'Ошибка удаления изображения.')}
  }
  const imageField=(key:'logo'|'hero'|'favicon',title:string,help:string)=> {
