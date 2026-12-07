@@ -4,19 +4,21 @@ CREATE TABLE category_registry (
   name TEXT NOT NULL,
   created_by TEXT,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 1000
 );
 --> statement-breakpoint
-INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at) VALUES
-  ('электроника','Электроника',NULL,0,0),
-  ('для дома','Для дома',NULL,0,0),
-  ('хобби и отдых','Хобби и отдых',NULL,0,0);
+INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at,is_default,sort_order) VALUES
+  ('электроника','Электроника',NULL,0,0,1,0),
+  ('для дома','Для дома',NULL,0,0,1,1),
+  ('хобби и отдых','Хобби и отдых',NULL,0,0,1,2);
 --> statement-breakpoint
-INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at)
-  SELECT normalized_name,name,created_by,created_at,created_at FROM event_categories;
+INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at,is_default,sort_order)
+  SELECT normalized_name,name,created_by,created_at,created_at,0,1000 FROM event_categories;
 --> statement-breakpoint
-INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at)
-  SELECT lower(trim(replace(category,'ё','е'))),trim(category),NULL,0,0
+INSERT OR IGNORE INTO category_registry (normalized_name,name,created_by,created_at,updated_at,is_default,sort_order)
+  SELECT lower(trim(replace(category,'ё','е'))),trim(category),NULL,0,0,0,1000
   FROM events WHERE trim(category)<>'' GROUP BY lower(trim(replace(category,'ё','е')));
 --> statement-breakpoint
 CREATE TABLE site_assets (
