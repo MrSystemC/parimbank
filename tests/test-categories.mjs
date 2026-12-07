@@ -23,12 +23,12 @@ const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(sou
 const categorySource=await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8');
 const categories=await load(categorySource);
 const regions=await load((await readFile(new URL('../lib/regions.ts',import.meta.url),'utf8')).replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion='+await readFile(new URL('../lib/cities-by-region.json',import.meta.url),'utf8')+';'));
-globalThis.__categoryTest={env:{DB,APP_OWNER_EMAIL:'owner@example.test'},getIdentity:async()=>identity,isValidLocation:regions.isValidLocation};
+globalThis.__categoryTest={env:{DB,APP_OWNER_EMAIL:'owner@example.test'},getIdentity:async()=>identity,isValidLocation:regions.isValidLocation,REGIONS:regions.REGIONS};
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
   .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__categoryTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__categoryTest.getIdentity;')
   .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",categorySource.replace(/^export /gm,''))
-  .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__categoryTest.isValidLocation;')
+  .replace("import { isValidLocation, REGIONS } from './regions';",'const isValidLocation=globalThis.__categoryTest.isValidLocation; const REGIONS=globalThis.__categoryTest.REGIONS;')
   .replaceAll('import.meta.env.DEV','false'));
 const action=body=>service.performAction(new Request('https://app.test/api/actions',{method:'POST',headers:{'content-type':'application/json',origin:'https://app.test'},body:JSON.stringify(body)}));
 const create=name=>action({kind:'createCategory',name});
