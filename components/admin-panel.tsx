@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, KeyRound, LayoutDashboard, MessageCircle, Pause, Play, Plus, Search, Settings2, ShieldCheck, SlidersHorizontal, Tag, Ticket, Users, Wallet, X } from 'lucide-react';
-import type { AppEvent, AppState } from '@/lib/event-types';
+import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarClock, Check, ChevronLeft, ChevronRight, CircleHelp, BookOpen, Download, FileText, Gift, Globe, Image as ImageIcon, KeyRound, LayoutDashboard, MessageCircle, Palette, Pause, Pencil, Play, Plus, Search, ShieldCheck, SlidersHorizontal, Tag, Ticket, Trash2, Upload, Users, Wallet, X } from 'lucide-react';
+import type { AppEvent, AppState, SiteContent, EventAutomationConfig, EventAutomationRun } from '@/lib/event-types';
+import { REGIONS, getCities } from '@/lib/regions';
 import { RegionCityFields } from '@/components/location-picker';
 import { MessagesCenter } from '@/components/messages-center';
 import { AdminGuide } from '@/components/admin-guide';
@@ -11,7 +12,7 @@ import { CategoryField } from '@/components/category-field';
 import './admin-panel.css';
 
 type Act = (payload: Record<string, unknown>, success?: string) => Promise<boolean>;
-type Tab = 'overview'|'events'|'categories'|'requests'|'users'|'messages'|'ledger'|'settings'|'audit'|'guide';
+type Tab = 'overview'|'events'|'categories'|'requests'|'users'|'messages'|'ledger'|'settings'|'automation'|'site'|'audit'|'guide';
 type AdminUser = AppState['adminUsers'][number];
 type Decision = {type:'event';event:AppEvent;status:'active'|'paused'|'cancelled'}|{type:'user';user:AdminUser;mode:'status'|'role'|'balance'};
 const nf = new Intl.NumberFormat('ru-RU');
@@ -19,8 +20,8 @@ const num = (value:number) => nf.format(value);
 const date = (value:string) => new Date(value).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Yekaterinburg'});
 const statuses:Record<string,string>={active:'Идёт набор',scheduled:'Запланирован',paused:'На паузе',cancelled:'Отменён',completed:'Завершён',pending:'Ожидает решения',approved:'Одобрено',rejected:'Отклонено',blocked:'Заблокирован',open:'Новое',in_progress:'В работе',resolved:'Решено',archived:'Архив'};
 const roles:Record<string,string>={owner:'Владелец',admin:'Администратор',moderator:'Модератор',user:'Участник'};
-const tabItems:{id:Tab;label:string;icon:typeof Gift}[]=[{id:'overview',label:'Обзор',icon:LayoutDashboard},{id:'events',label:'Розыгрыши',icon:Gift},{id:'categories',label:'Категории',icon:Tag},{id:'requests',label:'Запросы монет',icon:Wallet},{id:'users',label:'Пользователи',icon:Users},{id:'messages',label:'Сообщения',icon:MessageCircle},{id:'ledger',label:'Операции',icon:ArrowDownLeft},{id:'settings',label:'Настройки',icon:SlidersHorizontal},{id:'audit',label:'Журнал',icon:FileText},{id:'guide',label:'Руководство',icon:BookOpen}];
-const auditNames:Record<string,string>={'category.create':'Создание категории','user.invited_admin':'Доступ администратора по приглашению','event.create':'Создание розыгрыша','event.update':'Редактирование розыгрыша','event.paused':'Пауза розыгрыша','event.active':'Возобновление розыгрыша','event.cancelled':'Отмена розыгрыша','coins.review':'Решение по монетам','balance.adjust':'Корректировка баланса','user.update':'Изменение пользователя','user.account_managed':'Управление аккаунтом','settings.update':'Настройки проекта','support.note':'Внутренняя заметка','support.reply':'Ответ на обращение','support.update':'Обработка обращения',createEvent:'Создание розыгрыша',updateEvent:'Редактирование розыгрыша',setEventStatus:'Статус розыгрыша',updateUser:'Изменение пользователя',adjustBalance:'Корректировка баланса',reviewRequest:'Решение по монетам',updateSettings:'Настройки проекта',updateThread:'Обработка обращения',replyThread:'Ответ на обращение'};
+const tabItems:{id:Tab;label:string;icon:typeof Gift}[]=[{id:'overview',label:'Обзор',icon:LayoutDashboard},{id:'events',label:'Розыгрыши',icon:Gift},{id:'categories',label:'Категории',icon:Tag},{id:'requests',label:'Запросы монет',icon:Wallet},{id:'users',label:'Пользователи',icon:Users},{id:'messages',label:'Сообщения',icon:MessageCircle},{id:'ledger',label:'Операции',icon:ArrowDownLeft},{id:'settings',label:'Настройки',icon:SlidersHorizontal},{id:'automation',label:'Автоматизация',icon:CalendarClock},{id:'site',label:'Оформление сайта',icon:Palette},{id:'audit',label:'Журнал',icon:FileText},{id:'guide',label:'Руководство',icon:BookOpen}];
+const auditNames:Record<string,string>={'category.create':'Создание категории','user.invited_admin':'Доступ администратора по приглашению','event.create':'Создание розыгрыша','event.update':'Редактирование розыгрыша','event.paused':'Пауза розыгрыша','event.active':'Возобновление розыгрыша','event.cancelled':'Отмена розыгрыша','coins.review':'Решение по монетам','balance.adjust':'Корректировка баланса','user.update':'Изменение пользователя','user.account_managed':'Управление аккаунтом','settings.update':'Настройки проекта','category.update':'Переименование категории','category.delete':'Удаление категории','site_content.update':'Редактирование сайта','site_asset.upload':'Загрузка изображения сайта','site_asset.delete':'Удаление изображения сайта','event_automation.update':'Настройка автоматических розыгрышей','support.note':'Внутренняя заметка','support.reply':'Ответ на обращение','support.update':'Обработка обращения',createEvent:'Создание розыгрыша',updateEvent:'Редактирование розыгрыша',setEventStatus:'Статус розыгрыша',updateUser:'Изменение пользователя',adjustBalance:'Корректировка баланса',reviewRequest:'Решение по монетам',updateSettings:'Настройки проекта',updateThread:'Обработка обращения',replyThread:'Ответ на обращение'};
 
 function auditDetails(item:AppState['auditLog'][number]){if(item.action==='settings.update'){try{const s=JSON.parse(item.details);return `Участие: ${s.participationEnabled?'включено':'пауза'} · Запросы монет: ${s.coinRequestsEnabled?'включены':'пауза'} · Новые обращения: ${s.supportEnabled?'включены':'пауза'} · Ответ: до ${s.supportResponseHours} ч.${s.announcement?' · Объявление: '+s.announcement:''}`}catch{return 'Настройки проекта обновлены'}}if(item.action==='support.update'){const [status,priority]=item.details.split(';').map(x=>x.trim());return `${statuses[status]||status} · ${priority==='high'?'Высокий приоритет':'Обычный приоритет'}`}return item.details.replace(/роль: (owner|admin|moderator|user)/g,(_,role)=>'роль: '+roles[role]).replace(/статус: active/g,'статус: активен').replace(/статус: blocked/g,'статус: заблокирован')}
 
@@ -97,27 +98,34 @@ function UserLedger({userId,refresh,onAll}:{userId:string;refresh:AppState;onAll
 }
 
 function CategoryManager({data,act,busy,canManage,onEvents}:{data:AppState;act:Act;busy:boolean;canManage:boolean;onEvents:(query?:string)=>void}){
- const [query,setQuery]=useState('');
- const [draft,setDraft]=useState('');
- const [error,setError]=useState('');
+ const [query,setQuery]=useState(''),[draft,setDraft]=useState(''),[error,setError]=useState('');
+ const [editing,setEditing]=useState<string|null>(null),[editName,setEditName]=useState(''),[deleting,setDeleting]=useState<string|null>(null),[replacement,setReplacement]=useState('');
  const categories=[...data.categories].sort((a,b)=>a.localeCompare(b,'ru'));
  const filtered=categories.filter(category=>category.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
  const counts=new Map<string,number>();
  for(const event of data.events)counts.set(event.category,(counts.get(event.category)||0)+1);
  async function submit(event:React.FormEvent<HTMLFormElement>){
-  event.preventDefault();
-  const name=draft.trim();
-  if(!name)return;
+  event.preventDefault();const name=draft.trim();if(!name)return;
   if(name.length>50){setError('Название категории должно быть не длиннее 50 символов.');return;}
-  setError('');
-  if(await act({kind:'createCategory',name},'Категория добавлена'))setDraft('');
+  setError('');if(await act({kind:'createCategory',name},'Категория добавлена'))setDraft('');
+ }
+ async function rename(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();if(!editing||!editName.trim())return;
+  if(await act({kind:'updateCategory',name:editing,newName:editName.trim()},'Категория переименована'))setEditing(null);
+ }
+ async function remove(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();if(!deleting)return;
+  if(await act({kind:'deleteCategory',name:deleting,...(replacement?{replacement}:{})},'Категория удалена')){setDeleting(null);setReplacement('')}
  }
  return <div className="ap-category-manager">
-  <div className="ap-section-head"><div><span className="ap-kicker">СТРУКТУРА КАТАЛОГА</span><h2>Категории розыгрышей <span className="ap-total">{num(categories.length)}</span></h2><p>Категории доступны при создании и редактировании розыгрышей. Переименования не выполняются автоматически, чтобы не менять историю опубликованных карточек.</p></div><Tag size={21}/></div>
+  <div className="ap-section-head"><div><span className="ap-kicker">СТРУКТУРА КАТАЛОГА</span><h2>Категории розыгрышей <span className="ap-total">{num(categories.length)}</span></h2><p>Переименование обновляет категории существующих розыгрышей. При удалении можно перенести связанные розыгрыши в другую категорию.</p></div><Tag size={21}/></div>
   <div className="ap-category-toolbar"><label className="ap-search"><Search size={17}/><input aria-label="Поиск категорий" placeholder="Найти категорию" value={query} onChange={event=>setQuery(event.target.value)}/>{query&&<button aria-label="Очистить поиск категорий" onClick={()=>setQuery('')}><X size={15}/></button>}</label><button className="secondary" onClick={()=>onEvents()}><Gift size={15}/>Открыть розыгрыши</button></div>
   {canManage&&<form className="ap-category-create" onSubmit={submit}><div><label htmlFor="ap-new-category">Добавить категорию</label><input id="ap-new-category" value={draft} maxLength={50} disabled={busy} placeholder="Например: Смартфоны" onChange={event=>{setDraft(event.target.value);setError('')}}/><small>{draft.length} / 50 · Категория появится в общем списке после сохранения.</small></div><button className="primary" disabled={busy||!draft.trim()}><Plus size={16}/>{busy?'Сохраняем…':'Добавить'}</button></form>}
   {error&&<p className="ap-load-error" role="alert">{error}</p>}
-  {filtered.length?<div className="ap-category-grid">{filtered.map(category=><article className="ap-category-card" key={category}><div className="ap-category-icon"><Tag size={18}/></div><div><h3>{category}</h3><p>{num(counts.get(category)||0)} {counts.get(category)===1?'розыгрыш':'розыгрышей'}</p></div><button className="ap-link" onClick={()=>onEvents(category)}>Открыть<ArrowRight size={14}/></button></article>)}</div>:<Blank title={query?'Категория не найдена':'Категорий пока нет'} text={query?'Измените поисковый запрос.':'Добавьте первую категорию, чтобы структурировать каталог.'}/>}<div className="ap-note"><CircleHelp size={17}/><p>Категории являются общими для проекта. Сотрудники могут использовать их в карточках розыгрышей, а участники — фильтровать каталог по категориям.</p></div>
+  {filtered.length?<div className="ap-category-grid">{filtered.map(category=><article className="ap-category-card" key={category}><div className="ap-category-icon"><Tag size={18}/></div><div><h3>{category}</h3><p>{num(counts.get(category)||0)} {counts.get(category)===1?'розыгрыш':'розыгрышей'}</p></div><button className="ap-link" onClick={()=>onEvents(category)}>Открыть<ArrowRight size={14}/></button>{canManage&&<div className="ap-category-actions"><button className="ap-icon-action" aria-label={`Переименовать ${category}`} onClick={()=>{setEditing(category);setEditName(category)}}><Pencil size={15}/></button><button className="ap-icon-action ap-danger" aria-label={`Удалить ${category}`} onClick={()=>{setDeleting(category);setReplacement('')}}><Trash2 size={15}/></button></div>}</article>)}</div>:<Blank title={query?'Категория не найдена':'Категорий пока нет'} text={query?'Измените поисковый запрос.':'Добавьте первую категорию, чтобы структурировать каталог.'}/>}
+  <div className="ap-note"><CircleHelp size={17}/><p>Категории общие для проекта. Удаление не стирает розыгрыши и историю билетов: при необходимости они переносятся в выбранную категорию.</p></div>
+  {editing&&<Modal title="Переименовать категорию" subtitle={editing} onClose={()=>setEditing(null)}><form onSubmit={rename}><label>Новое название<input value={editName} onChange={event=>setEditName(event.target.value)} required maxLength={50}/></label><div className="ap-form-actions"><button type="button" className="secondary" onClick={()=>setEditing(null)}>Отмена</button><button className="primary" disabled={busy||!editName.trim()}>Сохранить</button></div></form></Modal>}
+  {deleting&&<Modal title="Удалить категорию" subtitle={deleting} onClose={()=>setDeleting(null)}><form onSubmit={remove}><div className="ap-note ap-warning"><ShieldCheck size={18}/><p>Будут удалены только настройки категории. Розыгрыши, билеты и финансовая история не удаляются.</p></div>{(counts.get(deleting)||0)>0?<label>Перенести {num(counts.get(deleting)||0)} розыгр. в категорию<select value={replacement} onChange={event=>setReplacement(event.target.value)} required><option value="">Выберите категорию</option>{categories.filter(item=>item!==deleting).map(item=><option key={item} value={item}>{item}</option>)}</select></label>:<p className="ap-helper">В этой категории нет розыгрышей.</p>}<div className="ap-form-actions"><button type="button" className="secondary" onClick={()=>setDeleting(null)}>Отмена</button><button className="ap-danger-button" disabled={busy||((counts.get(deleting)||0)>0&&!replacement)}>Удалить категорию</button></div></form></Modal>}
  </div>
 }
 
