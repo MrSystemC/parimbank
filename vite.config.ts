@@ -30,6 +30,8 @@ const localBindingConfig = {
   // Preserve them when Wrangler publishes the next Worker version.
   keep_vars: true,
   compatibility_flags: ["nodejs_compat"],
+  // The scheduler checks due automation and drains the city queue in bounded batches.
+  triggers: { crons: ["* * * * *"] },
   // Approximate per-Cloudflare-location throttle for expensive password checks.
   ratelimits: [
     {
