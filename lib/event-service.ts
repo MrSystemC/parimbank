@@ -205,7 +205,7 @@ async function state(ctx:Context):Promise<AppState> {
     adminUsers:us.results.map(u=>({id:u.id,name:u.name,balance:u.balance,role:u.is_owner?'owner':u.role,status:u.status,createdAt:iso(u.created_at),ticketCount:u.ticket_count,eventCount:u.event_count})),
     contactMessages:ct.results.map(c=>({id:c.id,userId:c.user_id,userName:c.user_name,eventId:c.event_id,eventTitle:c.event_title,message:c.message,createdAt:iso(c.created_at)})),
     supportThreads:st.results.map(t=>{ const allRows=messages.results.filter(m=>m.thread_id===t.id);const rows=allRows.slice(-100);return {id:t.id,userId:t.user_id,userName:t.user_name,subject:t.subject,eventId:t.event_id,eventTitle:t.event_title,status:t.status,priority:t.priority,unreadCount:unread.results.find(m=>m.thread_id===t.id)?.n||0,hasEarlierMessages:allRows.length>100,historyCursor:rows.length?`${rows[0].created_at}|${rows[0].id}`:null,createdAt:iso(t.created_at),updatedAt:iso(t.updated_at),messages:rows.map(m=>({id:m.id,senderId:m.sender_id,senderName:m.sender_name,isAdmin:!!m.is_admin,internal:!!m.internal,body:m.body,createdAt:iso(m.created_at)}))};}),
-    settings:config,siteContent,eventAutomation:isAdmin?eventAutomation:{...DEFAULT_AUTOMATION,enabled:false,regions:[],nextRunAt:null},automationRuns:automationRunRows.results.map((r):EventAutomationRun=>({id:r.id,scheduledFor:iso(r.scheduled_for),status:r.status,totalJobs:r.total_jobs,createdJobs:r.created_jobs,failedJobs:r.failed_jobs,createdAt:iso(r.created_at),completedAt:r.completed_at?iso(r.completed_at):null})),
+    settings:config,siteContent,eventAutomation:isAdmin?eventAutomation:{...DEFAULT_AUTOMATION,enabled:false,regions:[],nextRunAt:null},automationRuns:automationRunRows.results.map((r):EventAutomationRun=>({id:r.id,scheduledFor:iso(r.scheduled_for),status:r.status,totalJobs:r.total_jobs,createdJobs:r.created_jobs,failedJobs:r.failed_jobs,cancelledJobs:Number(r.cancelled_jobs||0),createdAt:iso(r.created_at),completedAt:r.completed_at?iso(r.completed_at):null,cancelledAt:r.cancelled_at?iso(r.cancelled_at):null})),
     adminTransactions:at.results.map(t=>({id:t.id,userId:t.user_id,userName:t.user_name,label:t.label,amount:t.amount,createdAt:iso(t.created_at)})),
     auditLog:au.results.map(a=>({id:a.id,actorId:a.actor_id,actorName:a.actor_name,action:a.action,targetId:a.target_id,details:a.details,createdAt:iso(a.created_at)})),
     adminParticipants:[...participants.values()],
@@ -486,6 +486,62 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
           audit(ctx,'site_content.update','site',JSON.stringify({brandName:value.brandName,heroTitle:value.heroTitle}),true),
         ]);
         if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+        break;
+      }
+      case 'cancelAutomatedEvents': {
+        requireAdmin(ctx);
+        const scope=body.scope;
+        if(scope!=='all'&&scope!=='selected')throw new AppError('Выберите режим отмены.');
+        const timestamp=now();
+        const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role='admin' OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
+        if(scope==='selected') {
+          if(!Array.isArray(body.eventIds)||body.eventIds.length<1||body.eventIds.length>100||body.eventIds.some(value=>typeof value!=='string'||!/^auto-[a-f0-9-]{36}$/i.test(value)))throw new AppError('Выберите от 1 до 100 автоматических розыгрышей.');
+          const ids=[...new Set(body.eventIds as string[])];
+          if(ids.length!==body.eventIds.length)throw new AppError('В списке есть повторяющиеся розыгрыши.');
+          const placeholders=ids.map(()=>'?').join(',');
+          const selected=(await db.prepare(`SELECT e.id,e.status,e.title FROM events e JOIN event_automation_jobs j ON j.event_id=e.id AND j.status='created' WHERE e.id IN (${placeholders}) AND e.id LIKE 'auto-%' AND e.status IN ('active','scheduled','paused','completed')`).bind(...ids).all<Row>()).results;
+          if(selected.length!==ids.length)throw new AppError('Часть выбранных розыгрышей уже отменена или не относится к автоматизации. Обновите список.',409);
+          const purchaseStats=await db.prepare(`SELECT COUNT(*) AS purchases,COALESCE(SUM(-l.amount),0) AS refund FROM purchases p JOIN ledger l ON l.reference_id=p.id WHERE p.event_id IN (${placeholders})`).bind(...ids).first<Row>();
+          const update=db.prepare(`UPDATE events SET status='cancelled',
+            winner_ticket=CASE WHEN status='completed' THEN NULL ELSE winner_ticket END,
+            winner_user_id=CASE WHEN status='completed' THEN NULL ELSE winner_user_id END,
+            drawn_at=CASE WHEN status='completed' THEN NULL ELSE drawn_at END
+            WHERE id IN (${placeholders}) AND id LIKE 'auto-%'
+              AND status IN ('active','scheduled','paused','completed')
+              AND EXISTS(SELECT 1 FROM event_automation_jobs j WHERE j.event_id=events.id AND j.status='created')
+              AND ${actorGuard}`).bind(...ids,id);
+          const markJobs=db.prepare(`UPDATE event_automation_jobs SET cancelled_at=?,cancel_reason='Отменено владельцем'
+            WHERE event_id IN (${placeholders}) AND status='created' AND ${actorGuard}`).bind(timestamp,...ids,id);
+          const result=await db.batch([update,markJobs,audit(ctx,'event_automation.cancel_selected','automation',JSON.stringify({events:selected.length,purchases:Number(purchaseStats?.purchases||0),refund:Number(purchaseStats?.refund||0),eventIds:ids}),true)]);
+          if(!result[0].meta.changes)throw new AppError('Розыгрыши не отменены. Возможно, ваши права изменились.',403);
+        } else {
+          const selected=(await db.prepare(`SELECT e.id,e.status FROM events e JOIN event_automation_jobs j ON j.event_id=e.id AND j.status='created' WHERE e.id LIKE 'auto-%' AND e.status IN ('active','scheduled','paused','completed')`).all<Row>()).results;
+          const purchases=await db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(-l.amount),0) AS refund FROM purchases p JOIN ledger l ON l.reference_id=p.id JOIN events e ON e.id=p.event_id JOIN event_automation_jobs j ON j.event_id=e.id AND j.status='created' WHERE e.id LIKE 'auto-%' AND e.status IN ('active','scheduled','paused','completed')`).first<Row>();
+          const pending=await db.prepare("SELECT COUNT(*) AS count FROM event_automation_jobs WHERE status IN ('pending','processing')").first<Row>();
+          const statements:D1PreparedStatement[]=[
+            db.prepare(`UPDATE app_meta SET value=json_set(value,'$.enabled',json('false'),'$.nextRunAt',NULL) WHERE key='event_automation_config' AND ${actorGuard}`).bind(id),
+            db.prepare(`UPDATE event_automation_jobs SET status='failed',error='Отменено владельцем',cancelled_at=?,cancel_reason='Отменено владельцем',lease_token=NULL,lease_until=NULL WHERE status IN ('pending','processing') AND ${actorGuard}`).bind(timestamp,id),
+            db.prepare(`UPDATE events SET status='cancelled',
+              winner_ticket=CASE WHEN status='completed' THEN NULL ELSE winner_ticket END,
+              winner_user_id=CASE WHEN status='completed' THEN NULL ELSE winner_user_id END,
+              drawn_at=CASE WHEN status='completed' THEN NULL ELSE drawn_at END
+              WHERE id LIKE 'auto-%' AND status IN ('active','scheduled','paused','completed')
+                AND EXISTS(SELECT 1 FROM event_automation_jobs j WHERE j.event_id=events.id AND j.status='created')
+                AND ${actorGuard}`).bind(id),
+            db.prepare(`UPDATE event_automation_jobs SET cancelled_at=?,cancel_reason='Отменено владельцем'
+              WHERE status='created' AND event_id IN (SELECT id FROM events WHERE id LIKE 'auto-%' AND status='cancelled')
+              AND ${actorGuard}`).bind(timestamp,id),
+            db.prepare(`UPDATE event_automation_runs SET
+              created_jobs=(SELECT COUNT(*) FROM event_automation_jobs WHERE run_id=event_automation_runs.id AND status='created'),
+              failed_jobs=(SELECT COUNT(*) FROM event_automation_jobs WHERE run_id=event_automation_runs.id AND status='failed' AND cancelled_at IS NULL),
+              cancelled_jobs=(SELECT COUNT(*) FROM event_automation_jobs WHERE run_id=event_automation_runs.id AND cancelled_at IS NOT NULL),
+              status='partial',completed_at=COALESCE(completed_at,?),cancelled_at=?
+              WHERE status IN ('queued','running') AND ${actorGuard}`).bind(timestamp,timestamp,id),
+            audit(ctx,'event_automation.cancel_all','automation',JSON.stringify({events:selected.length,jobs:Number(pending?.count||0),purchases:Number(purchases?.count||0),refund:Number(purchases?.refund||0)}),true),
+          ];
+          const result=await db.batch(statements);
+          if(!result[0].meta.changes)throw new AppError('Автоматизация не обновлена. Возможно, ваши права изменились.',403);
+        }
         break;
       }
       case 'updateEventAutomation': {
