@@ -5,7 +5,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{key:string}
   try{return await readSiteAsset((await params).key);}
   catch(error){return errorResponse(error);}
 }
-export async function DELETE(_request:Request,{params}:{params:Promise<{key:string}>}) {
-  try{await deleteSiteAsset((await params).key);return Response.json({ok:true},{headers:{'Cache-Control':'no-store'}});}
+export async function DELETE(request:Request,{params}:{params:Promise<{key:string}>}) {
+  try{await deleteSiteAsset((await params).key,request);return Response.json({ok:true},{headers:{'Cache-Control':'no-store'}});}
   catch(error){return errorResponse(error);}
 }
