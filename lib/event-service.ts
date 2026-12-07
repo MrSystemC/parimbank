@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread, SiteContent, EventAutomationConfig, EventAutomationRun } from './event-types';
 import { isValidLocation, REGIONS, getCities } from './regions';
-import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';
+import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';
 
 export class AppError extends Error {
   constructor(message:string, public status = 400) { super(message); }
@@ -423,6 +423,10 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
           brandName:textField('brandName',80),brandTagline:textField('brandTagline',80),pageTitle:textField('pageTitle',120),metaDescription:textField('metaDescription',300),
           heroEyebrow:textField('heroEyebrow',100),heroTitle:textField('heroTitle',120),heroDescription:textField('heroDescription',500),
           heroPrimaryCta:textField('heroPrimaryCta',50),heroSecondaryCta:textField('heroSecondaryCta',50),
+          eventsHeading:textField('eventsHeading',100),eventsDescription:textField('eventsDescription',300),
+          ticketsEyebrow:textField('ticketsEyebrow',100),ticketsTitle:textField('ticketsTitle',100),ticketsDescription:textField('ticketsDescription',300),
+          ticketsEmptyTitle:textField('ticketsEmptyTitle',100),ticketsEmptyText:textField('ticketsEmptyText',300),
+          resultsTitle:textField('resultsTitle',100),resultsDescription:textField('resultsDescription',300),footerText:textField('footerText',200),
           accentColor:hex(input.accentColor,'Акцентный цвет'),backgroundColor:hex(input.backgroundColor,'Фон'),surfaceColor:hex(input.surfaceColor,'Поверхности'),
           logoAssetKey:asset(input.logoAssetKey,'Логотип'),heroAssetKey:asset(input.heroAssetKey,'Главное изображение'),faviconAssetKey:asset(input.faviconAssetKey,'Favicon'),
         };
