@@ -536,8 +536,8 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
               failed_jobs=(SELECT COUNT(*) FROM event_automation_jobs WHERE run_id=event_automation_runs.id AND status='failed' AND cancelled_at IS NULL),
               cancelled_jobs=(SELECT COUNT(*) FROM event_automation_jobs WHERE run_id=event_automation_runs.id AND cancelled_at IS NOT NULL),
               status='partial',completed_at=COALESCE(completed_at,?),cancelled_at=?
-              WHERE status IN ('queued','running') AND ${actorGuard}`).bind(timestamp,timestamp,id),
-            audit(ctx,'event_automation.cancel_all','automation',JSON.stringify({events:selected.length,jobs:Number(pending?.count||0),purchases:Number(purchases?.count||0),refund:Number(purchases?.refund||0)}),true),
+              WHERE cancelled_at IS NULL AND (status IN ('queued','running') OR EXISTS(SELECT 1 FROM event_automation_jobs j WHERE j.run_id=event_automation_runs.id AND j.status='created')) AND ${actorGuard}`).bind(timestamp,timestamp,id),
+            audit(ctx,'event_automation.cancel_all','automation',JSON.stringify({events:selected.length,jobs:Number(pending?.count||0),purchases:Number(purchases?.count||0),refund:Number(purchases?.refund||0)})),
           ];
           const result=await db.batch(statements);
           if(!result[0].meta.changes)throw new AppError('Автоматизация не обновлена. Возможно, ваши права изменились.',403);
