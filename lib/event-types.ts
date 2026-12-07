@@ -22,7 +22,7 @@ export type EventAutomationTemplate = {
   title:string; subtitle:string; category:string; prizeType:string; prizeName:string;
   totalTickets:number; ticketPrice:number; imageId:string|null;
 };
-export type EventAutomationRun = {id:string;scheduledFor:string;status:'queued'|'running'|'completed'|'partial'|'failed';totalJobs:number;createdJobs:number;failedJobs:number;createdAt:string;completedAt:string|null};
+export type EventAutomationRun = {id:string;scheduledFor:string;status:'queued'|'running'|'completed'|'partial'|'failed';totalJobs:number;createdJobs:number;failedJobs:number;cancelledJobs:number;createdAt:string;completedAt:string|null;cancelledAt:string|null};
 export type EventAutomationConfig = {
   enabled:boolean; mode:'interval'|'once'; intervalDays:number; scheduledAt:string|null; nextRunAt:number|null;
   regions:string[]; template:EventAutomationTemplate;
@@ -57,6 +57,7 @@ export type EventAction =
   | {kind:'deleteCategory';name:string;replacement?:string}
   | {kind:'updateSiteContent';content:SiteContent}
   | {kind:'updateEventAutomation';config:EventAutomationConfig}
+  | {kind:'cancelAutomatedEvents';scope:'all'|'selected';eventIds?:string[]}
   | ({kind:'createEvent'} & EventFields)
   | ({kind:'updateEvent';eventId:string} & EventFields)
   | {kind:'setEventStatus';eventId:string;status:'active'|'paused'|'cancelled';reason:string}
