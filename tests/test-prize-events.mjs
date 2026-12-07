@@ -13,12 +13,12 @@ const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.Scri
 const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(source)).toString('base64'));
 const cities=await readFile(new URL('../lib/cities-by-region.json',import.meta.url),'utf8');
 const regions=await load((await readFile(new URL('../lib/regions.ts',import.meta.url),'utf8')).replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion='+cities+';'));
-globalThis.__prizeEventsTest={env:runtime,getIdentity:async()=>{identityReads++;return identity;},isValidLocation:regions.isValidLocation};
+globalThis.__prizeEventsTest={env:runtime,getIdentity:async()=>{identityReads++;return identity;},isValidLocation:regions.isValidLocation,REGIONS:regions.REGIONS};
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
 .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__prizeEventsTest.env;')
 .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__prizeEventsTest.getIdentity;')
   .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
-.replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__prizeEventsTest.isValidLocation;').replaceAll('import.meta.env.DEV','false'));
+.replace("import { isValidLocation, REGIONS } from './regions';",'const isValidLocation=globalThis.__prizeEventsTest.isValidLocation; const REGIONS=globalThis.__prizeEventsTest.REGIONS;').replaceAll('import.meta.env.DEV','false'));
 const as=(id,name=id)=>{identity={userId:id,email:id+'@example.test',displayName:name,fullName:name};};
 const action=body=>service.performAction(new Request('https://app.test/api/actions',{method:'POST',headers:{'content-type':'application/json',origin:'https://app.test'},body:JSON.stringify(body)}));
 const base={title:'Новый розыгрыш',subtitle:'Подробное описание настоящего приза',prizeType:'Авторский набор',prizeName:'Набор для творчества',imageId:null,region:'Пермский край',city:'Пермь',category:'Хобби и отдых',totalTickets:10,ticketPrice:100,startsAt:new Date(Date.now()-1000).toISOString()};
