@@ -398,12 +398,12 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
         const statements:D1PreparedStatement[]=[
           db.prepare(`UPDATE category_registry SET normalized_name=?,name=?,created_by=?,updated_at=? WHERE normalized_name=? AND ${actorGuard}`).bind(newKey,newName,id,now(),oldKey,id),
+          audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`),
           db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(oldKey,id),
           db.prepare(`INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) SELECT ?,?,?,? WHERE ${actorGuard}`).bind(newKey,newName,id,now(),id),
         ];
         for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(newName,row.category,id));
         if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
-        statements.push(audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`));
         const result=await db.batch(statements);
         if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
         break;
