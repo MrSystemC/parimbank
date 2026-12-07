@@ -13,6 +13,8 @@ export type SiteContent = {
   heroEyebrow:string; heroTitle:string; heroDescription:string; heroPrimaryCta:string; heroSecondaryCta:string;
   eventsHeading:string; eventsDescription:string; ticketsEyebrow:string; ticketsTitle:string; ticketsDescription:string;
   ticketsEmptyTitle:string; ticketsEmptyText:string; resultsTitle:string; resultsDescription:string; footerText:string;
+  navEventsLabel:string; navTicketsLabel:string; navResultsLabel:string; navBalanceLabel:string; navHowLabel:string; navSupportLabel:string; navTelegramLabel:string;
+  balanceTitle:string; balanceDescription:string; profileTitle:string; profileDescription:string; howTitle:string; howDescription:string; supportTitle:string; supportDescription:string;
   accentColor:string; backgroundColor:string; surfaceColor:string;
   logoAssetKey:string|null; heroAssetKey:string|null; faviconAssetKey:string|null;
 };
