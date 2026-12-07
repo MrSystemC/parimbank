@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread, SiteContent, EventAutomationConfig, EventAutomationRun } from './event-types';
-import { isValidLocation, REGIONS, getCities } from './regions';
+import { isValidLocation, REGIONS } from './regions';
 import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';
 
 export class AppError extends Error {
@@ -185,7 +185,7 @@ async function state(ctx:Context):Promise<AppState> {
     adminUsers:us.results.map(u=>({id:u.id,name:u.name,balance:u.balance,role:u.is_owner?'owner':u.role,status:u.status,createdAt:iso(u.created_at),ticketCount:u.ticket_count,eventCount:u.event_count})),
     contactMessages:ct.results.map(c=>({id:c.id,userId:c.user_id,userName:c.user_name,eventId:c.event_id,eventTitle:c.event_title,message:c.message,createdAt:iso(c.created_at)})),
     supportThreads:st.results.map(t=>{ const allRows=messages.results.filter(m=>m.thread_id===t.id);const rows=allRows.slice(-100);return {id:t.id,userId:t.user_id,userName:t.user_name,subject:t.subject,eventId:t.event_id,eventTitle:t.event_title,status:t.status,priority:t.priority,unreadCount:unread.results.find(m=>m.thread_id===t.id)?.n||0,hasEarlierMessages:allRows.length>100,historyCursor:rows.length?`${rows[0].created_at}|${rows[0].id}`:null,createdAt:iso(t.created_at),updatedAt:iso(t.updated_at),messages:rows.map(m=>({id:m.id,senderId:m.sender_id,senderName:m.sender_name,isAdmin:!!m.is_admin,internal:!!m.internal,body:m.body,createdAt:iso(m.created_at)}))};}),
-    settings:config,siteContent,eventAutomation,automationRuns:automationRunRows.results.map((r):EventAutomationRun=>({id:r.id,scheduledFor:iso(r.scheduled_for),status:r.status,totalJobs:r.total_jobs,createdJobs:r.created_jobs,failedJobs:r.failed_jobs,createdAt:iso(r.created_at),completedAt:r.completed_at?iso(r.completed_at):null})),
+    settings:config,siteContent,eventAutomation:isAdmin?eventAutomation:{...DEFAULT_AUTOMATION,enabled:false,regions:[],nextRunAt:null},automationRuns:automationRunRows.results.map((r):EventAutomationRun=>({id:r.id,scheduledFor:iso(r.scheduled_for),status:r.status,totalJobs:r.total_jobs,createdJobs:r.created_jobs,failedJobs:r.failed_jobs,createdAt:iso(r.created_at),completedAt:r.completed_at?iso(r.completed_at):null})),
     adminTransactions:at.results.map(t=>({id:t.id,userId:t.user_id,userName:t.user_name,label:t.label,amount:t.amount,createdAt:iso(t.created_at)})),
     auditLog:au.results.map(a=>({id:a.id,actorId:a.actor_id,actorName:a.actor_name,action:a.action,targetId:a.target_id,details:a.details,createdAt:iso(a.created_at)})),
     adminParticipants:[...participants.values()],
