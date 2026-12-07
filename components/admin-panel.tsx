@@ -148,7 +148,7 @@ function SiteEditor({content,canEdit,busy,act}:{content:SiteContent;canEdit:bool
  </form>
 }
 
-function AutomatedEventCancellation({events,busy,canEdit,act}:{events:AppEvent[];busy:boolean;canEdit:boolean;act:Act}) {
+function AutomatedEventCancellation({events,runs,busy,canEdit,act}:{events:AppEvent[];runs:EventAutomationRun[];busy:boolean;canEdit:boolean;act:Act}) {
  const [query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[confirm,setConfirm]=useState<'selected'|'all'|null>(null);
  const automated=events.filter(event=>event.id.startsWith('auto-'));
  const cancellable=automated.filter(event=>event.status!=='cancelled');
@@ -158,6 +158,7 @@ function AutomatedEventCancellation({events,busy,canEdit,act}:{events:AppEvent[]
  const completed=cancellable.filter(event=>event.status==='completed').length;
  const sold=cancellable.reduce((sum,event)=>sum+event.soldTickets,0);
  const selectedCount=selected.filter(id=>cancellable.some(event=>event.id===id)).length;
+ const hasUncancelledRun=runs.some(run=>!run.cancelledAt&&(run.status==='queued'||run.status==='running'||run.cancelledJobs>0));
  function toggle(id:string,checked:boolean){setSelected(current=>checked?(current.length>=100?current:[...current,id]):current.filter(item=>item!==id))}
  async function execute(scope:'selected'|'all'){
   if(!canEdit||busy)return;
@@ -182,7 +183,7 @@ function AutomatedEventCancellation({events,busy,canEdit,act}:{events:AppEvent[]
   <div className="ap-form-actions">
    <span className="ap-helper">Выбрано: {num(selectedCount)} из 100 максимум за операцию</span>
    <button type="button" className="secondary" disabled={!canEdit||busy||!selectedCount} onClick={()=>setConfirm('selected')}>Отменить выбранные</button>
-   <button type="button" className="ap-danger-button" disabled={!canEdit||busy||!cancellable.length} onClick={()=>setConfirm('all')}>Отменить все и остановить очередь</button>
+   <button type="button" className="ap-danger-button" disabled={!canEdit||busy||(!cancellable.length&&!hasUncancelledRun)} onClick={()=>setConfirm('all')}>Отменить все и остановить очередь</button>
   </div>
   {confirm&&<div className="ap-note ap-warning" role="alert"><ShieldCheck size={18}/><div><b>{confirm==='all'?'Подтвердите полную отмену':'Подтвердите выборочную отмену'}</b><p>{confirm==='all'? `Будут отменены все ${num(cancellable.length)} автоматических розыгрышей, включая ${num(completed)} уже завершённых. Очередь и будущие запуски будут остановлены. За купленные билеты вернутся монеты; завершённые результаты будут аннулированы.`:`Будут отменены ${num(selectedCount)} выбранных розыгрышей. Если билеты покупались, монеты вернутся участникам; завершённые результаты будут аннулированы.`}</p><div className="ap-form-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>Не отменять</button><button type="button" className="ap-danger-button" disabled={busy} onClick={()=>execute(confirm)}>{busy?'Выполняется…':'Подтвердить отмену'}</button></div></div></div>}
  </div>
@@ -219,7 +220,7 @@ function AutomationEditor({config,runs,categories,events,canEdit,busy,act}:{conf
    {canEdit&&<div className="ap-form-actions"><span className="ap-helper">{dirty?'Есть несохранённые изменения':draft.enabled?'Автоматизация будет активна по расписанию':'Автоматизация выключена'}</span><button className="primary" disabled={busy||!prizeReady||!draft.regions.length}><Check size={16}/>Сохранить расписание</button></div>}
   </form>
   <div className="ap-site-section"><h3>Последние запуски</h3>{runs.length?<div className="ap-run-list">{runs.map(run=><article key={run.id}><div><b>{date(run.scheduledFor)}</b><small>{run.id}</small></div><Badge status={run.cancelledAt?'cancelled':run.status==='completed'?'active':run.status==='partial'?'paused':run.status==='failed'?'cancelled':run.status==='running'?'scheduled':'pending'} label={run.cancelledAt?'Отменён владельцем':run.status==='completed'?'Завершён':run.status==='partial'?'Частично':run.status==='failed'?'Ошибка':run.status==='running'?'Выполняется':'В очереди'}/><span>{num(run.createdJobs)} / {num(run.totalJobs)} создано{run.failedJobs? ` · ошибок ${run.failedJobs}`:''}{run.cancelledJobs? ` · отменено ${num(run.cancelledJobs)}`:''}</span></article>)}</div>:<p className="ap-helper">Автоматические запуски ещё не выполнялись.</p>}</div>
-  <AutomatedEventCancellation events={events} busy={busy} canEdit={canEdit} act={act}/>
+  <AutomatedEventCancellation events={events} runs={runs} busy={busy} canEdit={canEdit} act={act}/>
  </div>
 }
 
