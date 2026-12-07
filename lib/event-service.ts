@@ -460,7 +460,7 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(!Array.isArray(input.regions)||input.regions.length<1||input.regions.length>REGIONS.length||input.regions.some(region=>typeof region!=='string'||!REGIONS.includes(region)))throw new AppError('Выберите хотя бы один корректный регион.');
         const scheduledAt=requiredString(input.scheduledAt,'Дата и время первого запуска',50);
         const nextRunAt=Date.parse(scheduledAt);
-        if(!Number.isFinite(nextRunAt)||nextRunAt<now()+60_000||nextRunAt>now()+366*86400_000)throw new AppError('Первый запуск должен быть не раньше чем через минуту и не далее чем через год.');
+        if(!Number.isFinite(nextRunAt)||(input.enabled&&nextRunAt<now()+60_000)||nextRunAt>now()+366*86400_000)throw new AppError('Для включённого расписания первый запуск должен быть не раньше чем через минуту и не далее чем через год.');
         const raw=input.template as Partial<EventAutomationConfig['template']>|undefined;
         if(!raw)throw new AppError('Заполните шаблон розыгрыша.');
         const template={
