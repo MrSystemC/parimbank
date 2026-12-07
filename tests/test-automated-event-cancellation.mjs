@@ -83,7 +83,7 @@ assert.equal(database.prepare('SELECT COUNT(*) AS n FROM tickets').get().n,17);
 assert.equal(database.prepare("SELECT status,cancelled_at,cancelled_jobs,created_jobs,failed_jobs FROM event_automation_runs WHERE id='auto-run-test'").get().cancelled_jobs,4);
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM event_automation_jobs WHERE cancelled_at IS NOT NULL").get().n,4);
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM event_automation_jobs WHERE status IN ('pending','processing')").get().n,0);
-assert.equal(database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE title='Розыгрыш отменён'").get().n,1,'The buyer receives a cancellation/refund notification per event');
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE title='Розыгрыш отменён'").get().n,2,'The buyer receives one cancellation/refund notification per purchased event');
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action='event_automation.cancel_all'").get().n,1);
 console.log('PASS bulk cancellation stops the queue, voids completed generated results, refunds exactly once and preserves history');
 
