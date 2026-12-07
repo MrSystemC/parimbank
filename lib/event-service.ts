@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
-import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread } from './event-types';
-import { isValidLocation } from './regions';
+import type { AppState, AppEvent, ProjectSettings, UserRole, SupportThread, SiteContent, EventAutomationConfig } from './event-types';
+import { isValidLocation, REGIONS, getCities } from './regions';
 import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';
 
 export class AppError extends Error {
@@ -10,6 +10,19 @@ export class AppError extends Error {
 }
 type Context = { db:D1Database; id:string; isAdmin:boolean; isOwner:boolean; role:UserRole; status:string; telegramLinkId?:string };
 const DEFAULT_SETTINGS:ProjectSettings={participationEnabled:true,coinRequestsEnabled:true,supportEnabled:true,announcement:'',supportResponseHours:24};
+const DEFAULT_SITE_CONTENT:SiteContent={
+  brandName:"Пар'ИМБА'нК",brandTagline:'VAPOR COMMUNITY',pageTitle:"Пар'ИМБА'нК — на своей волне",
+  metaDescription:'Локальное комьюнити, розыгрыши, игровые монеты и общение с командой.',
+  heroEyebrow:'VAPOR COMMUNITY / LOCAL DROPS',heroTitle:'На своей волне.',
+  heroDescription:'Место, где вейп-комьюнити собирается вместе. Выбирай дроп, забирай билеты, следи за результатом.',
+  heroPrimaryCta:'Смотреть дропы',heroSecondaryCta:'Как это работает',
+  accentColor:'#caff45',backgroundColor:'#090c10',surfaceColor:'#141b20',
+  logoAssetKey:null,heroAssetKey:null,faviconAssetKey:null,
+};
+const DEFAULT_AUTOMATION:EventAutomationConfig={
+  enabled:false,mode:'interval',intervalDays:7,scheduledAt:null,nextRunAt:null,regions:['Пермский край'],
+  template:{title:'Новый розыгрыш — {city}',subtitle:'Подробности розыгрыша',category:'Электроника',prizeType:'Товар',prizeName:'Приз розыгрыша',totalTickets:100,ticketPrice:100,imageId:null},
+};
 const LIMITS={users:1000,threads:200,messagesPerThread:100,transactions:1000,audit:500,participants:10000};
 // D1 returns dynamic row objects. Field values are validated at each request boundary before use.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- D1 row shape is dynamic by design.
@@ -95,18 +108,30 @@ async function settings(db:D1Database):Promise<ProjectSettings> {
   return row?{...DEFAULT_SETTINGS,...JSON.parse(row.value)}:{...DEFAULT_SETTINGS};
 }
 export async function getCategories(db:D1Database):Promise<string[]> {
-  const [stored,legacy]=await Promise.all([
-    db.prepare('SELECT name FROM event_categories ORDER BY created_at,normalized_name').all<Row>(),
-    db.prepare('SELECT category AS name FROM events GROUP BY category ORDER BY category').all<Row>(),
-  ]);
+  const rows=await db.prepare('SELECT name FROM category_registry ORDER BY name COLLATE NOCASE,normalized_name').all<Row>();
   const names=new Map<string,string>();
-  for(const name of [...DEFAULT_CATEGORIES,...stored.results.map(row=>row.name),...legacy.results.map(row=>row.name)]) {
-    if(typeof name!=='string')continue;
-    const cleaned=cleanCategoryName(name),key=categoryKey(cleaned);
-    if(key && !names.has(key))names.set(key,cleaned);
+  for(const row of rows.results) {
+    if(typeof row.name!=='string')continue;
+    const cleaned=cleanCategoryName(row.name),key=categoryKey(cleaned);
+    if(key&&!names.has(key))names.set(key,cleaned);
   }
-  const defaults=new Set(DEFAULT_CATEGORIES.map(categoryKey));
-  return [...DEFAULT_CATEGORIES,...[...names].filter(([key])=>!defaults.has(key)).map(([,name])=>name).sort((a,b)=>a.localeCompare(b,'ru'))];
+  return [...names.values()].sort((a,b)=>a.localeCompare(b,'ru'));
+}
+async function getSiteContent(db:D1Database):Promise<SiteContent> {
+  const row=await db.prepare("SELECT value FROM app_meta WHERE key='site_content'").first<Row>();
+  if(!row)return {...DEFAULT_SITE_CONTENT};
+  try {
+    const value=JSON.parse(row.value) as Partial<SiteContent>;
+    return {...DEFAULT_SITE_CONTENT,...value};
+  } catch { return {...DEFAULT_SITE_CONTENT}; }
+}
+async function getEventAutomation(db:D1Database):Promise<EventAutomationConfig> {
+  const row=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
+  if(!row)return structuredClone(DEFAULT_AUTOMATION);
+  try {
+    const value=JSON.parse(row.value) as Partial<EventAutomationConfig>;
+    return {...structuredClone(DEFAULT_AUTOMATION),...value,template:{...DEFAULT_AUTOMATION.template,...value.template}};
+  } catch { return structuredClone(DEFAULT_AUTOMATION); }
 }
 function requireStaff(ctx:Context) { if(!ctx.isAdmin) throw new AppError('Это действие доступно только администрации.',403); }
 function requireAdmin(ctx:Context) { if(!ctx.isAdmin || !['owner','admin'].includes(ctx.role)) throw new AppError('Это действие доступно только администратору.',403); }
@@ -119,7 +144,7 @@ async function state(ctx:Context):Promise<AppState> {
   const {db,id,isAdmin,isOwner,role}=ctx;
   const financial=isAdmin && ['owner','admin'].includes(role);
   const empty=()=>Promise.resolve({results:[] as Row[]});
-  const [user,ev,tk,rq,nt,lg,us,ct,st,at,au,pt,stats,config,categoryNames]=await Promise.all([
+  const [user,ev,tk,rq,nt,lg,us,ct,st,at,au,pt,stats,config,categoryNames,siteContent,eventAutomation]=await Promise.all([
     db.prepare('SELECT id,name,balance,status FROM users WHERE id=?').bind(id).first<Row>(),
     db.prepare(`SELECT e.*,u.name AS winner_name,u.is_demo AS winner_is_demo,(SELECT COUNT(*) FROM tickets real_t JOIN users real_u ON real_u.id=real_t.user_id WHERE real_t.event_id=e.id AND real_u.is_demo=0) AS real_ticket_count FROM events e LEFT JOIN users u ON e.winner_user_id=u.id WHERE e.id NOT IN (${LEGACY_SEED_SQL}) OR EXISTS (SELECT 1 FROM purchases p JOIN users pu ON pu.id=p.user_id WHERE p.event_id=e.id AND pu.is_demo=0) ORDER BY e.created_at ASC,e.id`).all<Row>(),
     db.prepare('SELECT event_id,number FROM tickets WHERE user_id=? ORDER BY number').bind(id).all<Row>(),
@@ -135,6 +160,8 @@ async function state(ctx:Context):Promise<AppState> {
     isAdmin?db.prepare(`SELECT (SELECT COUNT(*) FROM users WHERE is_demo=0) AS users,(SELECT COUNT(*) FROM events WHERE status='active' AND is_demo=0 AND starts_at<=? AND id NOT IN (${LEGACY_SEED_SQL})) AS active_events,(SELECT COUNT(*) FROM tickets t JOIN users u ON u.id=t.user_id WHERE u.is_demo=0) AS total_tickets,(SELECT COUNT(*) FROM coin_requests WHERE status='pending') AS pending_requests,(SELECT COUNT(*) FROM support_threads WHERE status<>'resolved') AS open_threads,(SELECT COALESCE(SUM(balance),0) FROM users WHERE is_demo=0) AS coins`).bind(now()).first<Row>():Promise.resolve(null),
     settings(db),
     getCategories(db),
+    getSiteContent(db),
+    getEventAutomation(db),
   ]);
   if(!user) throw new AppError('Пользователь не найден.',401);
   const messages=st.results.length?await db.prepare(`SELECT * FROM (SELECT m.*,u.name AS sender_name,ROW_NUMBER() OVER (PARTITION BY m.thread_id ORDER BY m.created_at DESC,m.id DESC) AS rn FROM support_messages m JOIN users u ON u.id=m.sender_id WHERE m.thread_id IN (SELECT id FROM support_threads ${isAdmin?'':'WHERE user_id=?'} ORDER BY updated_at DESC LIMIT 200) ${isAdmin?'':'AND m.internal=0'}) WHERE rn<=101 ORDER BY created_at,id`).bind(...(isAdmin?[]:[id])).all<Row>():{results:[] as Row[]};
@@ -152,7 +179,7 @@ async function state(ctx:Context):Promise<AppState> {
     adminUsers:us.results.map(u=>({id:u.id,name:u.name,balance:u.balance,role:u.is_owner?'owner':u.role,status:u.status,createdAt:iso(u.created_at),ticketCount:u.ticket_count,eventCount:u.event_count})),
     contactMessages:ct.results.map(c=>({id:c.id,userId:c.user_id,userName:c.user_name,eventId:c.event_id,eventTitle:c.event_title,message:c.message,createdAt:iso(c.created_at)})),
     supportThreads:st.results.map(t=>{ const allRows=messages.results.filter(m=>m.thread_id===t.id);const rows=allRows.slice(-100);return {id:t.id,userId:t.user_id,userName:t.user_name,subject:t.subject,eventId:t.event_id,eventTitle:t.event_title,status:t.status,priority:t.priority,unreadCount:unread.results.find(m=>m.thread_id===t.id)?.n||0,hasEarlierMessages:allRows.length>100,historyCursor:rows.length?`${rows[0].created_at}|${rows[0].id}`:null,createdAt:iso(t.created_at),updatedAt:iso(t.updated_at),messages:rows.map(m=>({id:m.id,senderId:m.sender_id,senderName:m.sender_name,isAdmin:!!m.is_admin,internal:!!m.internal,body:m.body,createdAt:iso(m.created_at)}))};}),
-    settings:config,
+    settings:config,siteContent,eventAutomation,
     adminTransactions:at.results.map(t=>({id:t.id,userId:t.user_id,userName:t.user_name,label:t.label,amount:t.amount,createdAt:iso(t.created_at)})),
     auditLog:au.results.map(a=>({id:a.id,actorId:a.actor_id,actorName:a.actor_name,action:a.action,targetId:a.target_id,details:a.details,createdAt:iso(a.created_at)})),
     adminParticipants:[...participants.values()],
@@ -328,21 +355,108 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(!name || name.length>50)throw new AppError('Поле «Категория» должно содержать от 1 до 50 символов.');
         const key=categoryKey(name);
         if((await getCategories(db)).some(existing=>categoryKey(existing)===key))break;
-        const result=await db.batch([
-          db.prepare(`INSERT INTO event_categories (normalized_name,name,created_by,created_at)
-            SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM event_categories)<?
-            AND EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))
-            ON CONFLICT(normalized_name) DO NOTHING`).bind(key,name,id,now(),MAX_CUSTOM_CATEGORIES,id),
+        const count=await db.prepare('SELECT COUNT(*) AS n FROM category_registry WHERE created_by IS NOT NULL').first<Row>();
+        if(Number(count?.n||0)>=MAX_CUSTOM_CATEGORIES)throw new AppError(`Можно добавить не более ${MAX_CUSTOM_CATEGORIES} пользовательских категорий.`,409);
+        const changed=await db.batch([
+          db.prepare(`INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at)
+            SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))
+            ON CONFLICT(normalized_name) DO NOTHING`).bind(key,name,id,now(),now(),id),
+          db.prepare('INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)').bind(key,name,id,now()),
           audit(ctx,'category.create',key,name,true),
         ]);
-        if(!result[0].meta.changes && !await db.prepare('SELECT normalized_name FROM event_categories WHERE normalized_name=?').bind(key).first()) {
-          const allowed=await db.prepare("SELECT id FROM users WHERE id=? AND status='active' AND (role IN ('admin','moderator') OR id=(SELECT value FROM app_meta WHERE key='admin_user_id'))").bind(id).first();
-          if(!allowed)throw new AppError('Это действие доступно только администрации.',403);
-          throw new AppError(`Можно добавить не более ${MAX_CUSTOM_CATEGORIES} категорий.`,409);
-        }
+        if(!changed[0].meta.changes)throw new AppError('Категория уже существует или ваши права изменились.',409);
         break;
       }
-      case 'createEvent': {
+      case 'updateCategory': {
+        requireStaff(ctx);
+        const oldName=requiredString(body.name,'Категория',50),newName=cleanCategoryName(requiredString(body.newName,'Новое название',50));
+        const oldKey=categoryKey(oldName),newKey=categoryKey(newName);
+        const existing=await db.prepare('SELECT name FROM category_registry WHERE normalized_name=?').bind(oldKey).first<Row>();
+        if(!existing)throw new AppError('Категория не найдена.',404);
+        if(oldKey===newKey)break;
+        if(await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(newKey).first())throw new AppError('Категория с таким названием уже существует.',409);
+        const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===oldKey);
+        const statements:D1PreparedStatement[]=[
+          db.prepare('INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at) VALUES(?,?,?,?,?)').bind(newKey,newName,id,now(),now()),
+          db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(oldKey),
+          db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(oldKey),
+          db.prepare('INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)').bind(newKey,newName,id,now()),
+          audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`),
+        ];
+        for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(newName,row.category));
+        await db.batch(statements);
+        break;
+      }
+      case 'deleteCategory': {
+        requireStaff(ctx);
+        const name=requiredString(body.name,'Категория',50),key=categoryKey(name);
+        const existing=await db.prepare('SELECT name FROM category_registry WHERE normalized_name=?').bind(key).first<Row>();
+        if(!existing)throw new AppError('Категория не найдена.',404);
+        const replacement=typeof body.replacement==='string'&&body.replacement.trim()?cleanCategoryName(body.replacement):'';
+        const replacementKey=replacement?categoryKey(replacement):'';
+        if(replacementKey===key)throw new AppError('Выберите другую категорию для переноса розыгрышей.');
+        if(replacementKey&&!await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(replacementKey).first())throw new AppError('Категория переноса не найдена.',404);
+        const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===key);
+        if(legacy.length&&!replacement)throw new AppError('В этой категории есть розыгрыши. Выберите категорию, в которую их перенести.');
+        const statements:D1PreparedStatement[]=[];
+        for(const row of legacy)statements.push(db.prepare('UPDATE events SET category=? WHERE category=?').bind(replacement,row.category));
+        statements.push(db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(key));
+        statements.push(db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(key));
+        statements.push(audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name));
+        await db.batch(statements);
+        break;
+      }
+      case 'updateSiteContent': {
+        requireAdmin(ctx);
+        const input=body.content as Partial<SiteContent>|null;
+        if(!input||typeof input!=='object'||Array.isArray(input))throw new AppError('Некорректные настройки сайта.');
+        const textField=(key:keyof SiteContent,max:number)=>requiredString(input[key],String(key),max);
+        const hex=(value:unknown,label:string)=>{const v=requiredString(value,label,7);if(!/^#[0-9a-f]{6}$/i.test(v))throw new AppError(`Поле «${label}» должно быть цветом HEX.`);return v.toLowerCase();};
+        const asset=(value:unknown,label:string)=>{if(value===null||value==='')return null;const v=requiredString(value,label,30);if(!['logo','hero','favicon'].includes(v))throw new AppError('Недопустимый ключ изображения сайта.');return v;};
+        const value:SiteContent={
+          brandName:textField('brandName',80),brandTagline:textField('brandTagline',80),pageTitle:textField('pageTitle',120),metaDescription:textField('metaDescription',300),
+          heroEyebrow:textField('heroEyebrow',100),heroTitle:textField('heroTitle',120),heroDescription:textField('heroDescription',500),
+          heroPrimaryCta:textField('heroPrimaryCta',50),heroSecondaryCta:textField('heroSecondaryCta',50),
+          accentColor:hex(input.accentColor,'Акцентный цвет'),backgroundColor:hex(input.backgroundColor,'Фон'),surfaceColor:hex(input.surfaceColor,'Поверхности'),
+          logoAssetKey:asset(input.logoAssetKey,'Логотип'),heroAssetKey:asset(input.heroAssetKey,'Главное изображение'),faviconAssetKey:asset(input.faviconAssetKey,'Favicon'),
+        };
+        for(const key of [value.logoAssetKey,value.heroAssetKey,value.faviconAssetKey])if(key&&!await db.prepare('SELECT asset_key FROM site_assets WHERE asset_key=?').bind(key).first())throw new AppError('Сначала загрузите выбранное изображение сайта.',409);
+        const result=await db.batch([
+          db.prepare("INSERT INTO app_meta(key,value) SELECT 'site_content',? WHERE EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role='admin' OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id'))) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value),id),
+          audit(ctx,'site_content.update','site',JSON.stringify({brandName:value.brandName,heroTitle:value.heroTitle}),true),
+        ]);
+        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+        break;
+      }
+      case 'updateEventAutomation': {
+        requireAdmin(ctx);
+        const input=body.config as Partial<EventAutomationConfig>|null;
+        if(!input||typeof input!=='object'||Array.isArray(input))throw new AppError('Некорректная конфигурация автоматизации.');
+        if(typeof input.enabled!=='boolean'||!['interval','once'].includes(String(input.mode)))throw new AppError('Проверьте режим автоматизации.');
+        const intervalDays=integer(input.intervalDays,1,365,'Интервал в днях');
+        if(!Array.isArray(input.regions)||input.regions.length<1||input.regions.length>REGIONS.length||input.regions.some(region=>typeof region!=='string'||!REGIONS.includes(region)))throw new AppError('Выберите хотя бы один корректный регион.');
+        const scheduledAt=requiredString(input.scheduledAt,'Дата и время первого запуска',50);
+        const nextRunAt=Date.parse(scheduledAt);
+        if(!Number.isFinite(nextRunAt)||nextRunAt<now()+60_000||nextRunAt>now()+366*86400_000)throw new AppError('Первый запуск должен быть не раньше чем через минуту и не далее чем через год.');
+        const raw=input.template as Partial<EventAutomationConfig['template']>|undefined;
+        if(!raw)throw new AppError('Заполните шаблон розыгрыша.');
+        const template={
+          title:requiredString(raw.title,'Шаблон названия',100),subtitle:requiredString(raw.subtitle,'Описание',500),
+          category:requiredString(raw.category,'Категория',50),prizeType:requiredString(raw.prizeType,'Тип приза',80),
+          prizeName:requiredString(raw.prizeName,'Название приза',120),totalTickets:integer(raw.totalTickets,1,10000,'Количество билетов'),
+          ticketPrice:integer(raw.ticketPrice,1,100000,'Стоимость билета'),imageId:raw.imageId?requiredString(raw.imageId,'Изображение',100):null,
+        };
+        if(!await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(categoryKey(template.category)).first())throw new AppError('Категория шаблона больше не существует.',409);
+        if(template.imageId&&!await db.prepare('SELECT id FROM prize_images WHERE id=?').bind(template.imageId).first())throw new AppError('Изображение шаблона не найдено.',404);
+        const value:EventAutomationConfig={enabled:input.enabled,mode:input.mode as 'interval'|'once',intervalDays,scheduledAt:new Date(nextRunAt).toISOString(),nextRunAt,regions:[...new Set(input.regions)],template};
+        const result=await db.batch([
+          db.prepare("INSERT INTO app_meta(key,value) SELECT 'event_automation_config',? WHERE EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role='admin' OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id'))) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(value),id),
+          audit(ctx,'event_automation.update','automation',JSON.stringify({enabled:value.enabled,mode:value.mode,regions:value.regions.length,nextRunAt:value.nextRunAt}),true),
+        ]);
+        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+        break;
+      }
+case 'createEvent': {
         requireStaff(ctx);const e=await eventFields(body,ctx),eventId=uid();
         await db.batch([db.prepare(`INSERT INTO events (id,title,subtitle,region,city,category,image_key,total_tickets,sold_tickets,ticket_price,status,starts_at,created_at,is_demo,prize_type,prize_name,image_id) VALUES (?,?,?,?,?,?,?,?,0,?,'active',?,?,0,?,?,?)`).bind(eventId,e.title,e.subtitle,e.region,e.city,e.category,e.imageKey,e.total,e.price,e.startsAt,now(),e.prizeType,e.prizeName,e.imageId),audit(ctx,'event.create',eventId,e.title)]);break;
       }
