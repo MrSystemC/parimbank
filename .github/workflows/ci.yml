@@ -48,6 +48,8 @@ jobs:
           cache: npm
           cache-dependency-path: bot/package-lock.json
       - run: npm ci
+      - name: Reject high-severity dependency advisories
+        run: npm audit --audit-level=high
       - run: npm test 2>&1 | tee miniapp-test.log
       - run: npm run test:runtime 2>&1 | tee miniapp-runtime.log
       - run: npm run build 2>&1 | tee miniapp-build.log
