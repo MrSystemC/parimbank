@@ -255,7 +255,7 @@ async function eventFields(body:Row,ctx:Context,existing?:Row) {
   const categoryUnchanged=existing && categoryKey(existing.category)===categoryKey(submittedCategory);
   if(!submittedCategory || (!categoryUnchanged && submittedCategory.length>50))throw new AppError('Поле «Категория» должно содержать от 1 до 50 символов.');
   const matchedCategory=(await getCategories(ctx.db)).find(name=>categoryKey(name)===categoryKey(submittedCategory));
-  if(!matchedCategory)throw new AppError('Выберите категорию из списка или сначала добавьте новую.');
+  if(!matchedCategory&&!categoryUnchanged)throw new AppError('Выберите категорию из списка или сначала добавьте новую.');
   // Retain a legacy category's stored spelling when editing the same category.
   const category=categoryUnchanged?existing.category:matchedCategory;
   if(!Number.isFinite(startsAt)) throw new AppError('Некорректная дата начала.');
