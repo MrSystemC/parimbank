@@ -113,7 +113,7 @@ async function settings(db:D1Database):Promise<ProjectSettings> {
   return row?{...DEFAULT_SETTINGS,...JSON.parse(row.value)}:{...DEFAULT_SETTINGS};
 }
 export async function getCategories(db:D1Database):Promise<string[]> {
-  const rows=await db.prepare('SELECT name FROM category_registry ORDER BY name COLLATE NOCASE,normalized_name').all<Row>();
+  const rows=await db.prepare('SELECT name FROM category_registry ORDER BY sort_order,name COLLATE NOCASE,normalized_name').all<Row>();
   const names=new Map<string,string>();
   for(const row of rows.results) {
     if(typeof row.name!=='string')continue;
@@ -377,13 +377,13 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         requireStaff(ctx);
         const oldName=requiredString(body.name,'Категория',50),newName=cleanCategoryName(requiredString(body.newName,'Новое название',50));
         const oldKey=categoryKey(oldName),newKey=categoryKey(newName);
-        const existing=await db.prepare('SELECT name FROM category_registry WHERE normalized_name=?').bind(oldKey).first<Row>();
+        const existing=await db.prepare('SELECT name,is_default,sort_order FROM category_registry WHERE normalized_name=?').bind(oldKey).first<Row>();
         if(!existing)throw new AppError('Категория не найдена.',404);
         if(oldKey===newKey)break;
         if(await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(newKey).first())throw new AppError('Категория с таким названием уже существует.',409);
         const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===oldKey);
         const statements:D1PreparedStatement[]=[
-          db.prepare('INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at) VALUES(?,?,?,?,?)').bind(newKey,newName,id,now(),now()),
+          db.prepare('INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at,is_default,sort_order) VALUES(?,?,?,?,?,?,?)').bind(newKey,newName,id,now(),now(),existing.is_default,existing.sort_order),
           db.prepare('DELETE FROM category_registry WHERE normalized_name=?').bind(oldKey),
           db.prepare('DELETE FROM event_categories WHERE normalized_name=?').bind(oldKey),
           db.prepare('INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)').bind(newKey,newName,id,now()),
