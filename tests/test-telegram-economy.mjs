@@ -19,12 +19,12 @@ const DB={prepare:sql=>new Statement(sql),async batch(statements){database.exec(
 const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
 const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(source)).toString('base64'));
 const regions=await load((await readFile(new URL('../lib/regions.ts',import.meta.url),'utf8')).replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion='+await readFile(new URL('../lib/cities-by-region.json',import.meta.url),'utf8')+';'));
-globalThis.__telegramEconomyTest={env:{DB,APP_OWNER_EMAIL:'owner@example.test'},getIdentity:async()=>{identityReads++;throw new Error('Telegram must never bootstrap a browser identity');},isValidLocation:regions.isValidLocation};
+globalThis.__telegramEconomyTest={env:{DB,APP_OWNER_EMAIL:'owner@example.test'},getIdentity:async()=>{identityReads++;throw new Error('Telegram must never bootstrap a browser identity');},isValidLocation:regions.isValidLocation,REGIONS:regions.REGIONS};
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
   .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__telegramEconomyTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__telegramEconomyTest.getIdentity;')
-  .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
-  .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__telegramEconomyTest.isValidLocation;')
+  .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
+  .replace("import { isValidLocation, REGIONS } from './regions';",'const {isValidLocation,REGIONS}=globalThis.__telegramEconomyTest;')
   .replaceAll('import.meta.env.DEV','false'));
 const execute=(userId,linkId,action)=>service.performParticipantActionForTelegram(userId,linkId,action);
 const rejected=fn=>assert.rejects(fn,error=>error.status>=400&&error.status<500);

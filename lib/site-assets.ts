@@ -55,7 +55,13 @@ export async function readSiteAsset(assetKey:string):Promise<Response> {
   const db=env.DB;
   if(!db)return new Response('Not found',{status:404});
   const row=await db.prepare('SELECT content_type,image_data FROM site_assets WHERE asset_key=?').bind(assetKey).first<Row>();
-  if(!row||!(row.image_data instanceof ArrayBuffer||ArrayBuffer.isView(row.image_data)))return new Response('Not found',{status:404});
-  const body=row.image_data instanceof ArrayBuffer?new Uint8Array(row.image_data):new Uint8Array(row.image_data.buffer,row.image_data.byteOffset,row.image_data.byteLength);
-  return new Response(body,{headers:{'Content-Type':String(row.content_type),'Content-Length':String(body.byteLength),'Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff'}});
+  const raw=row?.image_data;
+  // D1 returns BLOBs as byte arrays; local adapters can return buffers or views.
+  const body=raw instanceof ArrayBuffer?new Uint8Array(raw)
+    :ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength)
+    :Array.isArray(raw)&&raw.every(byte=>Number.isInteger(byte)&&byte>=0&&byte<=255)?Uint8Array.from(raw):null;
+  if(!row||!body?.byteLength)return new Response('Not found',{status:404});
+  const responseBody = new ArrayBuffer(body.byteLength);
+  new Uint8Array(responseBody).set(body);
+  return new Response(responseBody,{headers:{'Content-Type':String(row.content_type),'Content-Length':String(body.byteLength),'Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff'}});
 }

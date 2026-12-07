@@ -118,14 +118,29 @@ async function settings(db:D1Database):Promise<ProjectSettings> {
   return row?{...DEFAULT_SETTINGS,...JSON.parse(row.value)}:{...DEFAULT_SETTINGS};
 }
 export async function getCategories(db:D1Database):Promise<string[]> {
-  const rows=await db.prepare('SELECT name FROM category_registry ORDER BY sort_order,name COLLATE NOCASE,normalized_name').all<Row>();
+  const [registered,custom,legacy]=await Promise.all([
+    db.prepare('SELECT name,is_default,sort_order FROM category_registry ORDER BY sort_order,name COLLATE NOCASE,normalized_name').all<Row>(),
+    db.prepare('SELECT name FROM event_categories ORDER BY created_at,normalized_name').all<Row>(),
+    db.prepare('SELECT category AS name FROM events GROUP BY category ORDER BY category').all<Row>(),
+  ]);
   const names=new Map<string,string>();
-  for(const row of rows.results) {
+  const defaults:string[]=[];
+  for(const row of [...registered.results,...custom.results,...legacy.results]) {
     if(typeof row.name!=='string')continue;
     const cleaned=cleanCategoryName(row.name),key=categoryKey(cleaned);
-    if(key&&!names.has(key))names.set(key,cleaned);
+    if(key&&!names.has(key)) {
+      names.set(key,cleaned);
+      if(row.is_default)defaults.push(cleaned);
+    }
   }
-  return [...names.values()].sort((a,b)=>a.localeCompare(b,'ru'));
+  const defaultKeys=new Set(defaults.map(categoryKey));
+  return [...defaults,...[...names.values()].filter(name=>!defaultKeys.has(categoryKey(name))).sort((a,b)=>a.localeCompare(b,'ru'))];
+}
+async function categoryRegistryEntries(db:D1Database,key:string):Promise<Row[]> {
+  // SQLite's lower() does not case-fold Cyrillic. Legacy migration rows may use
+  // a raw key alongside an existing canonical/default row for the same label.
+  const rows=await db.prepare('SELECT normalized_name,name,is_default,sort_order,updated_at FROM category_registry').all<Row>();
+  return rows.results.filter(row=>typeof row.name==='string'&&categoryKey(row.name)===key).sort((a,b)=>Number(b.is_default)-Number(a.is_default)||Number(b.normalized_name===key)-Number(a.normalized_name===key)||Number(a.sort_order)-Number(b.sort_order));
 }
 async function getSiteContent(db:D1Database):Promise<SiteContent> {
   const row=await db.prepare("SELECT value FROM app_meta WHERE key='site_content'").first<Row>();
@@ -145,7 +160,7 @@ async function getEventAutomation(db:D1Database):Promise<EventAutomationConfig> 
 }
 function requireStaff(ctx:Context) { if(!ctx.isAdmin) throw new AppError('Это действие доступно только администрации.',403); }
 function requireAdmin(ctx:Context) { if(!ctx.isAdmin || !['owner','admin'].includes(ctx.role)) throw new AppError('Это действие доступно только администратору.',403); }
-function audit(ctx:Context,action:string,target:string,details:string,onlyAfterChange=false) { return ctx.db.prepare(`INSERT INTO admin_audit (id,actor_id,action,target_id,details,created_at) ${onlyAfterChange?'SELECT ?,?,?,?,?,? WHERE changes()>0':'VALUES (?,?,?,?,?,?)'}`).bind(uid(),ctx.id,action,target,details,now()); }
+function audit(ctx:Context,action:string,target:string,details:string,onlyAfterChange=false,auditId=uid()) { return ctx.db.prepare(`INSERT INTO admin_audit (id,actor_id,action,target_id,details,created_at) ${onlyAfterChange?'SELECT ?,?,?,?,?,? WHERE changes()>0':'VALUES (?,?,?,?,?,?)'}`).bind(auditId,ctx.id,action,target,details,now()); }
 function notifyStaff(ctx:Context,title:string,message:string,timestamp:number) {
   return ctx.db.prepare(`INSERT INTO notifications (id,user_id,title,message,read,created_at)
     SELECT ?||':'||id,id,?,?,0,? FROM users WHERE is_demo=0 AND status='active' AND (role IN ('admin','moderator') OR id=(SELECT value FROM app_meta WHERE key='admin_user_id')) AND id<>?`).bind(uid(),title,message,timestamp,ctx.id);
@@ -373,8 +388,8 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
             ON CONFLICT(normalized_name) DO NOTHING`).bind(key,name,id,now(),MAX_CUSTOM_CATEGORIES,id),
           audit(ctx,'category.create',key,name,true),
           db.prepare(`INSERT OR IGNORE INTO category_registry(normalized_name,name,created_by,created_at,updated_at)
-            SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM event_categories WHERE normalized_name=?)
-            AND ${allowedActor}`).bind(key,name,id,now(),now(),key,id),
+            SELECT normalized_name,name,created_by,created_at,created_at FROM event_categories WHERE normalized_name=?
+            AND ${allowedActor}`).bind(key,id),
         ]);
         if(!await db.prepare('SELECT normalized_name FROM event_categories WHERE normalized_name=?').bind(key).first()) {
           const allowed=await db.prepare("SELECT id FROM users WHERE id=? AND status='active' AND (role IN ('admin','moderator') OR id=(SELECT value FROM app_meta WHERE key='admin_user_id'))").bind(id).first();
@@ -387,51 +402,62 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         requireStaff(ctx);
         const oldName=requiredString(body.name,'Категория',50),newName=cleanCategoryName(requiredString(body.newName,'Новое название',50));
         const oldKey=categoryKey(oldName),newKey=categoryKey(newName);
-        const existing=await db.prepare('SELECT name,is_default,sort_order FROM category_registry WHERE normalized_name=?').bind(oldKey).first<Row>();
+        const entries=await categoryRegistryEntries(db,oldKey),existing=entries[0];
         if(!existing)throw new AppError('Категория не найдена.',404);
-        if(oldKey===newKey)break;
-        if(await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(newKey).first())throw new AppError('Категория с таким названием уже существует.',409);
-        const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===oldKey);
+        if(existing.name===newName)break;
+        if(oldKey!==newKey&&(await getCategories(db)).some(name=>categoryKey(name)===newKey))throw new AppError('Категория с таким названием уже существует.',409);
+        const legacy=new Set([String(existing.name),...(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===oldKey).map(row=>String(row.category))]);
         const automationRow=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
-        let updatedAutomation:string|null=null;
-        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===oldKey){cfg.template.category=newName;updatedAutomation=JSON.stringify(cfg)}}catch{}}
+        let automationCategory:string|null=null;
+        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===oldKey)automationCategory=cfg.template.category;}catch{}}
         const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
+        const auditId=uid(),operationGuard='EXISTS (SELECT 1 FROM admin_audit WHERE id=?)';
         const statements:D1PreparedStatement[]=[
-          db.prepare(`UPDATE category_registry SET normalized_name=?,name=?,created_by=?,updated_at=? WHERE normalized_name=? AND ${actorGuard}`).bind(newKey,newName,id,now(),oldKey,id),
-          audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`),
-          db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(oldKey,id),
-          db.prepare(`INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) SELECT ?,?,?,? WHERE ${actorGuard}`).bind(newKey,newName,id,now(),id),
+          db.prepare(`UPDATE category_registry SET normalized_name=?,name=?,updated_at=? WHERE normalized_name=? AND name=? AND updated_at=? AND ${actorGuard}`).bind(newKey,newName,now(),existing.normalized_name,existing.name,existing.updated_at,id),
+          audit(ctx,'category.update',oldKey,`${existing.name} → ${newName}`,true,auditId),
+          db.prepare(`UPDATE event_categories SET normalized_name=?,name=? WHERE normalized_name=? AND ${operationGuard}`).bind(newKey,newName,oldKey,auditId),
         ];
-        for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(newName,row.category,id));
-        if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
+        for(const alias of entries.slice(1))statements.push(db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND ${operationGuard}`).bind(alias.normalized_name,auditId));
+        for(const category of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${operationGuard}`).bind(newName,category,auditId));
+        if(automationCategory!==null)statements.push(db.prepare(`UPDATE app_meta SET value=json_set(value,'$.template.category',?) WHERE key='event_automation_config' AND json_valid(value) AND json_extract(value,'$.template.category')=? AND ${operationGuard}`).bind(newName,automationCategory,auditId));
         const result=await db.batch(statements);
-        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+        if(!result[0].meta.changes) {
+          if(!await db.prepare(`SELECT 1 WHERE ${actorGuard}`).bind(id).first())throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+          throw new AppError('Категория изменилась. Обновите страницу и повторите действие.',409);
+        }
         break;
       }
       case 'deleteCategory': {
         requireStaff(ctx);
         const name=requiredString(body.name,'Категория',50),key=categoryKey(name);
-        const existing=await db.prepare('SELECT name FROM category_registry WHERE normalized_name=?').bind(key).first<Row>();
+        const entries=await categoryRegistryEntries(db,key),existing=entries[0];
         if(!existing)throw new AppError('Категория не найдена.',404);
-        const replacement=typeof body.replacement==='string'&&body.replacement.trim()?cleanCategoryName(body.replacement):'';
-        const replacementKey=replacement?categoryKey(replacement):'';
+        const replacementKey=typeof body.replacement==='string'&&body.replacement.trim()?categoryKey(body.replacement):'';
         if(replacementKey===key)throw new AppError('Выберите другую категорию для переноса розыгрышей.');
-        if(replacementKey&&!await db.prepare('SELECT normalized_name FROM category_registry WHERE normalized_name=?').bind(replacementKey).first())throw new AppError('Категория переноса не найдена.',404);
-        const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===key);
+        const replacementRow=replacementKey?(await categoryRegistryEntries(db,replacementKey))[0]:null;
+        if(replacementKey&&!replacementRow)throw new AppError('Категория переноса не найдена.',404);
+        const replacement=replacementRow?cleanCategoryName(String(replacementRow.name)):'';
+        const legacy=(await db.prepare('SELECT category FROM events GROUP BY category').all<Row>()).results.filter(row=>categoryKey(String(row.category))===key).map(row=>String(row.category));
         const automationRow=await db.prepare("SELECT value FROM app_meta WHERE key='event_automation_config'").first<Row>();
-        let updatedAutomation:string|null=null,automationUsesCategory=false;
-        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===key){automationUsesCategory=true;if(replacement){cfg.template.category=replacement;updatedAutomation=JSON.stringify(cfg)}}}catch{}}
-        if((legacy.length||automationUsesCategory)&&!replacement)throw new AppError('Эта категория используется розыгрышами или шаблоном автоматизации. Выберите категорию, в которую перенести данные.');
+        let automationCategory:string|null=null;
+        if(automationRow?.value){try{const cfg=JSON.parse(String(automationRow.value)) as EventAutomationConfig;if(categoryKey(cfg.template?.category||'')===key)automationCategory=cfg.template.category;}catch{}}
+        if((legacy.length||automationCategory!==null)&&!replacement)throw new AppError('Эта категория используется розыгрышами или шаблоном автоматизации. Выберите категорию, в которую перенести данные.');
         const actorGuard="EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))";
+        const auditId=uid(),operationGuard='EXISTS (SELECT 1 FROM admin_audit WHERE id=?)';
+        const targetGuard=replacement?'EXISTS (SELECT 1 FROM category_registry WHERE normalized_name=? AND name=?)':"NOT EXISTS (SELECT 1 FROM events WHERE category=?) AND NOT EXISTS (SELECT 1 FROM app_meta WHERE key='event_automation_config' AND json_valid(value) AND json_extract(value,'$.template.category')=?)";
         const statements:D1PreparedStatement[]=[
-          db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
-          audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name),
-          db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${actorGuard}`).bind(key,id),
+          db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND name=? AND updated_at=? AND ${actorGuard} AND ${targetGuard}`).bind(existing.normalized_name,existing.name,existing.updated_at,id,...(replacement?[replacementRow!.normalized_name,replacementRow!.name]:[existing.name,existing.name])),
+          audit(ctx,'category.delete',key,replacement? `${existing.name} → ${replacement}` : existing.name,true,auditId),
+          db.prepare(`DELETE FROM event_categories WHERE normalized_name=? AND ${operationGuard}`).bind(key,auditId),
         ];
-        for(const row of legacy)statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${actorGuard}`).bind(replacement,row.category,id));
-        if(updatedAutomation)statements.push(db.prepare(`UPDATE app_meta SET value=? WHERE key='event_automation_config' AND ${actorGuard}`).bind(updatedAutomation,id));
+        for(const alias of entries.slice(1))statements.push(db.prepare(`DELETE FROM category_registry WHERE normalized_name=? AND ${operationGuard}`).bind(alias.normalized_name,auditId));
+        if(replacement)for(const category of new Set([String(existing.name),...legacy]))statements.push(db.prepare(`UPDATE events SET category=? WHERE category=? AND ${operationGuard}`).bind(replacement,category,auditId));
+        if(automationCategory!==null)statements.push(db.prepare(`UPDATE app_meta SET value=json_set(value,'$.template.category',?) WHERE key='event_automation_config' AND json_valid(value) AND json_extract(value,'$.template.category')=? AND ${operationGuard}`).bind(replacement,automationCategory,auditId));
         const result=await db.batch(statements);
-        if(!result[0].meta.changes)throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+        if(!result[0].meta.changes) {
+          if(!await db.prepare(`SELECT 1 WHERE ${actorGuard}`).bind(id).first())throw new AppError('Ваши права изменились. Обновите страницу и повторите действие.',403);
+          throw new AppError('Категория или её использование изменились. Обновите страницу и повторите действие.',409);
+        }
         break;
       }
       case 'updateSiteContent': {

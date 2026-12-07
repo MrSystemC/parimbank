@@ -126,19 +126,95 @@ assert(revocationInjected);assert.equal(count(),beforeRevocation);assert.equal(a
 console.log('PASS competing canonical insert and write-time staff revocation guard without false audit');
 
 as('owner');
+state=await action({kind:'createEvent',...eventInput,title:'Завершённый приз с сохранённой историей',totalTickets:1});
+const completedEvent=state.events.find(item=>item.title==='Завершённый приз с сохранённой историей');
+state=await action({kind:'createEvent',...eventInput,title:'Отменённый приз с сохранённой историей',totalTickets:2});
+const cancelledEvent=state.events.find(item=>item.title==='Отменённый приз с сохранённой историей');
+database.prepare("UPDATE users SET balance=1000 WHERE id='member'").run();
+as('member');
+await action({kind:'buy',eventId:completedEvent.id,quantity:1,requestId:'category_complete'});
+await action({kind:'buy',eventId:cancelledEvent.id,quantity:1,requestId:'category_cancel'});
+as('owner');
+await action({kind:'setEventStatus',eventId:cancelledEvent.id,status:'cancelled',reason:'Регрессионная проверка категорий'});
+const preservedHistory=()=>({
+  events:database.prepare('SELECT * FROM events WHERE id IN (?,?) ORDER BY id').all(completedEvent.id,cancelledEvent.id).map(({category,...row})=>({...row})),
+  tickets:database.prepare('SELECT * FROM tickets ORDER BY id').all(),
+  purchases:database.prepare('SELECT * FROM purchases ORDER BY id').all(),
+  ledger:database.prepare('SELECT * FROM ledger ORDER BY id').all(),
+  balances:database.prepare('SELECT id,balance FROM users ORDER BY id').all(),
+});
+const historyBefore=preservedHistory(),quotaBeforeRename=count();
+assert.equal(historyBefore.events.find(row=>row.id===completedEvent.id).status,'completed');
+assert.equal(historyBefore.events.find(row=>row.id===cancelledEvent.id).status,'cancelled');
+// Exercise the exact 0010 legacy seed after fixture events exist, as on a live
+// upgrade. SQLite lower() leaves Cyrillic capitals and duplicate aliases intact.
+const categoryMigration=await readFile(new URL('../drizzle/0010_admin_site_automation.sql',import.meta.url),'utf8');
+const legacySeed=categoryMigration.split('--> statement-breakpoint').find(sql=>sql.includes('FROM events WHERE'));
+assert(legacySeed);database.exec(legacySeed);
+assert(database.prepare("SELECT normalized_name FROM category_registry WHERE normalized_name='Электроника'").get());
 const electronicsEvents=database.prepare("SELECT COUNT(*) AS n FROM events WHERE category='Электроника'").get().n;
 state=await action({kind:'updateCategory',name:'Электроника',newName:'Гаджеты'});
 assert(state.categories.includes('Гаджеты'));
 assert(!state.categories.includes('Электроника'));
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events WHERE category='Гаджеты'").get().n,electronicsEvents,'Renaming a category must reassign existing events without deleting them');
-state=await action({kind:'deleteCategory',name:'Гаджеты',replacement:'Для дома'});
+assert.equal(count(),quotaBeforeRename,'Renaming a default category must not consume a custom slot');
+assert.deepEqual(preservedHistory(),historyBefore,'Category rename must preserve complete financial and draw history');
+state=await action({kind:'updateCategory',name:'Гаджеты',newName:'ГАДЖЕТЫ'});
+assert.equal(state.categories[0],'ГАДЖЕТЫ','Case-only display spelling changes should be persisted');
+state=await action({kind:'deleteCategory',name:'Гаджеты',replacement:'  ДЛЯ ДОМА  '});
 assert(!state.categories.includes('Гаджеты'));
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events WHERE category='Для дома'").get().n,electronicsEvents,'Deleting a used category must move its events to the selected replacement');
+assert.deepEqual(preservedHistory(),historyBefore,'Category deletion must preserve complete financial and draw history');
+assert.equal(database.prepare("SELECT COUNT(*) AS n FROM category_registry WHERE name IN ('Электроника','Гаджеты','ГАДЖЕТЫ')").get().n,0,'All migrated aliases of renamed/deleted categories must be removed');
+state=await action({kind:'updateCategory',name:'Прежняя категория',newName:'Прежняя новая категория'});
+assert(state.categories.includes('Прежняя новая категория'));
+assert(!state.categories.includes('Прежняя категория'),'A legacy category with a raw Cyrillic registry key must be editable');
+await action({kind:'deleteCategory',name:'Прежняя новая категория',replacement:'Для дома'});
+for(const {name:column} of database.prepare('PRAGMA table_info(events)').all().filter(row=>row.name!=='category')) {
+  for(const terminalId of [completedEvent.id,cancelledEvent.id])assert.throws(()=>database.prepare(`UPDATE events SET ${column}=${column} WHERE id=?`).run(terminalId),/EVENT_IMMUTABLE/,'Every other terminal-event column must remain protected');
+}
+await assert.rejects(()=>action({kind:'updateEvent',...eventInput,eventId:completedEvent.id,category:'Для дома'}),error=>error.status===409);
 await create('Категория для удаления');
 state=await action({kind:'deleteCategory',name:'Категория для удаления'});
 assert(!state.categories.includes('Категория для удаления'));
 assert.equal(database.prepare("SELECT COUNT(*) AS n FROM event_categories WHERE normalized_name='категория для удаления'").get().n,0);
-console.log('PASS category rename, delete, event reassignment and audit-safe history preservation');
+console.log('PASS category rename/delete, canonical replacement, custom quota and complete terminal/financial history preservation');
+
+await create('Проверка прав при изменении');
+await action({kind:'updateUser',userId:'admin',role:'admin',reason:'Проверка отзыва прав во время переименования'});
+const mutationAudits=()=>database.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action IN ('category.update','category.delete')").get().n;
+for(const kind of ['updateCategory','deleteCategory']) {
+  as('owner');await action({kind:'updateUser',userId:'admin',role:'admin',reason:'Восстановление тестовых полномочий'});
+  as('admin');
+  const before=mutationAudits(),beforeCount=count();
+  let revoked=false;
+  DB.batch=async statements=>{
+    if(!revoked&&statements.some(statement=>/^(?:UPDATE|DELETE FROM) category_registry/i.test(statement.sql))) {
+      revoked=true;database.prepare("UPDATE users SET role='user' WHERE id='admin'").run();
+    }
+    return realBatch(statements);
+  };
+  try{await assert.rejects(()=>action({kind,name:'Проверка прав при изменении',newName:'Запрещённое изменение'}),error=>error.status===403);}finally{DB.batch=realBatch;}
+  assert(revoked);assert.equal(mutationAudits(),before);assert.equal(count(),beforeCount);
+  assert(database.prepare("SELECT name FROM category_registry WHERE normalized_name='проверка прав при изменении'").get());
+  assert(!database.prepare("SELECT name FROM category_registry WHERE normalized_name='запрещенное изменение'").get());
+}
+as('owner');
+await create('Устаревшая операция');
+let staleInjected=false;
+const beforeStaleAudit=mutationAudits();
+DB.batch=async statements=>{
+  if(!staleInjected&&statements.some(statement=>/^UPDATE category_registry/i.test(statement.sql))) {
+    staleInjected=true;
+    database.prepare("DELETE FROM category_registry WHERE normalized_name='устаревшая операция'").run();
+    database.prepare("DELETE FROM event_categories WHERE normalized_name='устаревшая операция'").run();
+  }
+  return realBatch(statements);
+};
+try{await assert.rejects(()=>action({kind:'updateCategory',name:'Устаревшая операция',newName:'Не должна появиться'}),error=>error.status===409);}finally{DB.batch=realBatch;}
+assert(staleInjected);assert.equal(mutationAudits(),beforeStaleAudit);
+assert(!database.prepare("SELECT name FROM event_categories WHERE normalized_name='не должна появиться'").get());
+console.log('PASS category update/delete write-time revocation and stale-operation guards without false audits');
 
 const insert=database.prepare('INSERT INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)');
 for(let i=0;count()<99;i++)insert.run('заполнение '+i,'Заполнение '+i,'owner',Date.now());

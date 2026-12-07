@@ -71,3 +71,15 @@ CREATE INDEX event_automation_jobs_queue ON event_automation_jobs(status,lease_u
 INSERT OR IGNORE INTO app_meta(key,value) VALUES
   ('site_content','{}'),
   ('event_automation_config','{}');
+--> statement-breakpoint
+-- Categories are catalogue labels. Relabel them without changing any historical
+-- event terms, result, prize identity, tickets, purchases or account balances.
+DROP TRIGGER event_protect_result;
+--> statement-breakpoint
+CREATE TRIGGER event_protect_result
+BEFORE UPDATE OF id,title,subtitle,region,city,image_key,total_tickets,sold_tickets,
+  ticket_price,status,starts_at,created_at,winner_ticket,winner_user_id,drawn_at,
+  is_demo,prize_type,prize_name,image_id ON events
+WHEN OLD.status IN ('completed','cancelled') BEGIN
+  SELECT RAISE(ABORT,'EVENT_IMMUTABLE');
+END;

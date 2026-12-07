@@ -23,12 +23,12 @@ const cities=JSON.parse(await readFile(new URL('../lib/cities-by-region.json',im
 async function load(source){const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;return import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));}
 const regions=await load((await readFile(new URL('../lib/regions.ts',import.meta.url),'utf8')).replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion='+JSON.stringify(cities)+';'));
 const categories=await load(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8'));
-globalThis.__telegramTest={env:runtime,getIdentity:async()=>identity,isValidLocation:regions.isValidLocation,categories};
+globalThis.__telegramTest={env:runtime,getIdentity:async()=>identity,isValidLocation:regions.isValidLocation,REGIONS:regions.REGIONS,categories};
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
  .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__telegramTest.env;')
  .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__telegramTest.getIdentity;')
- .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__telegramTest.isValidLocation;')
- .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",'const {DEFAULT_CATEGORIES,MAX_CUSTOM_CATEGORIES,cleanCategoryName,categoryKey}=globalThis.__telegramTest.categories;')
+ .replace("import { isValidLocation, REGIONS } from './regions';",'const {isValidLocation,REGIONS}=globalThis.__telegramTest;')
+ .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",'const {MAX_CUSTOM_CATEGORIES,cleanCategoryName,categoryKey}=globalThis.__telegramTest.categories;')
  .replaceAll('import.meta.env.DEV','false'));
 assert.equal(typeof service.getParticipantStateForTelegram,'function','Participant service adapter must exist');
 assert.equal(typeof service.performParticipantActionForTelegram,'function','Participant action adapter must exist');

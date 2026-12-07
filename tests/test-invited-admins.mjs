@@ -30,12 +30,12 @@ const compile=source=>ts.transpileModule(source,{compilerOptions:{target:ts.Scri
 const load=source=>import('data:text/javascript;base64,'+Buffer.from(compile(source)).toString('base64'));
 const cities=JSON.parse(await readFile(new URL('../lib/cities-by-region.json',import.meta.url),'utf8'));
 const regions=await load((await readFile(new URL('../lib/regions.ts',import.meta.url),'utf8')).replace("import citiesByRegion from './cities-by-region.json';",'const citiesByRegion='+JSON.stringify(cities)+';'));
-globalThis.__invitedAdminsTest={env:runtime,getIdentity:async()=>identity,isValidLocation:regions.isValidLocation};
+globalThis.__invitedAdminsTest={env:runtime,getIdentity:async()=>identity,isValidLocation:regions.isValidLocation,REGIONS:regions.REGIONS};
 const service=await load((await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8'))
   .replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__invitedAdminsTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser=globalThis.__invitedAdminsTest.getIdentity;')
-  .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
-  .replace("import { isValidLocation } from './regions';",'const isValidLocation=globalThis.__invitedAdminsTest.isValidLocation;')
+  .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
+  .replace("import { isValidLocation, REGIONS } from './regions';",'const {isValidLocation,REGIONS}=globalThis.__invitedAdminsTest;')
   .replaceAll('import.meta.env.DEV','false'));
 const as=(id,email)=>{identity={userId:id,email,displayName:id,fullName:id};};
 const action=body=>service.performAction(new Request('https://test.local/api/actions',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://test.local'},body:JSON.stringify(body)}));

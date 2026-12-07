@@ -27,7 +27,12 @@ const worker = {
     return runWithConnectorBinding(binding, () => handler.fetch(request, env, ctx));
   },
   scheduled(controller: ScheduledController, env: Cloudflare.Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runScheduledEventAutomation(env.DB, controller.scheduledTime).then(result => {
+    const db = env.DB;
+    if (!db) {
+      console.error("ParIMBANK event automation skipped: DB binding is unavailable");
+      return;
+    }
+    ctx.waitUntil(runScheduledEventAutomation(db, controller.scheduledTime).then(result => {
       console.log("ParIMBANK event automation", result);
     }).catch(error => {
       console.error("ParIMBANK event automation failed", error);
