@@ -37,7 +37,7 @@ globalThis.__eventAdminTest.isValidLocation=regions.isValidLocation;
 let source=await readFile(new URL('../lib/event-service.ts',import.meta.url),'utf8');
 source=source.replace("import { env } from 'cloudflare:workers';",'const env = globalThis.__eventAdminTest.env;')
   .replace("import { getChatGPTUser } from '@/app/chatgpt-auth';",'const getChatGPTUser = globalThis.__eventAdminTest.getIdentity;')
-  .replace("import { DEFAULT_CATEGORIES, MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
+  .replace("import { MAX_CUSTOM_CATEGORIES, cleanCategoryName, categoryKey } from './categories';",(await readFile(new URL('../lib/categories.ts',import.meta.url),'utf8')).replace(/^export /gm,''))
   .replace("import { isValidLocation } from './regions';",'const isValidLocation = globalThis.__eventAdminTest.isValidLocation;')
   .replaceAll('import.meta.env.DEV','false');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
