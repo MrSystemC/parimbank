@@ -361,16 +361,21 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(!name || name.length>50)throw new AppError('Поле «Категория» должно содержать от 1 до 50 символов.');
         const key=categoryKey(name);
         if((await getCategories(db)).some(existing=>categoryKey(existing)===key))break;
-        const count=await db.prepare('SELECT COUNT(*) AS n FROM event_categories').first<Row>();
-        if(Number(count?.n||0)>=MAX_CUSTOM_CATEGORIES)throw new AppError(`Можно добавить не более ${MAX_CUSTOM_CATEGORIES} пользовательских категорий.`,409);
+        const allowedActor=`EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))`;
         const changed=await db.batch([
-          db.prepare(`INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at)
-            SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND (actor.role IN ('admin','moderator') OR actor.id=(SELECT value FROM app_meta WHERE key='admin_user_id')))
-            ON CONFLICT(normalized_name) DO NOTHING`).bind(key,name,id,now(),now(),id),
-          db.prepare('INSERT OR IGNORE INTO event_categories(normalized_name,name,created_by,created_at) VALUES(?,?,?,?)').bind(key,name,id,now()),
+          db.prepare(`INSERT INTO event_categories(normalized_name,name,created_by,created_at)
+            SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM event_categories)<? AND ${allowedActor}
+            ON CONFLICT(normalized_name) DO NOTHING`).bind(key,name,id,now(),MAX_CUSTOM_CATEGORIES,id),
           audit(ctx,'category.create',key,name,true),
+          db.prepare(`INSERT OR IGNORE INTO category_registry(normalized_name,name,created_by,created_at,updated_at)
+            SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM event_categories WHERE normalized_name=?)
+            AND ${allowedActor}`).bind(key,name,id,now(),now(),key,id),
         ]);
-        if(!changed[0].meta.changes)throw new AppError('Категория уже существует или ваши права изменились.',409);
+        if(!await db.prepare('SELECT normalized_name FROM event_categories WHERE normalized_name=?').bind(key).first()) {
+          const allowed=await db.prepare("SELECT id FROM users WHERE id=? AND status='active' AND (role IN ('admin','moderator') OR id=(SELECT value FROM app_meta WHERE key='admin_user_id'))").bind(id).first();
+          if(!allowed)throw new AppError('Это действие доступно только администрации.',403);
+          throw new AppError(`Можно добавить не более ${MAX_CUSTOM_CATEGORIES} категорий.`,409);
+        }
         break;
       }
       case 'updateCategory': {
