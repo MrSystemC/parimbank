@@ -517,10 +517,10 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         } else {
           const selected=(await db.prepare(`SELECT e.id,e.status FROM events e JOIN event_automation_jobs j ON j.event_id=e.id AND j.status='created' WHERE e.id LIKE 'auto-%' AND e.status IN ('active','scheduled','paused','completed')`).all<Row>()).results;
           const purchases=await db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(-l.amount),0) AS refund FROM purchases p JOIN ledger l ON l.reference_id=p.id JOIN events e ON e.id=p.event_id JOIN event_automation_jobs j ON j.event_id=e.id AND j.status='created' WHERE e.id LIKE 'auto-%' AND e.status IN ('active','scheduled','paused','completed')`).first<Row>();
-          const pending=await db.prepare("SELECT COUNT(*) AS count FROM event_automation_jobs WHERE status IN ('pending','processing')").first<Row>();
+          const pending=await db.prepare("SELECT COUNT(*) AS count FROM event_automation_jobs WHERE status IN ('pending','processing') OR (status='failed' AND error='Отменено владельцем' AND cancelled_at IS NULL)").first<Row>();
           const statements:D1PreparedStatement[]=[
             db.prepare(`UPDATE app_meta SET value=json_set(value,'$.enabled',json('false'),'$.nextRunAt',NULL) WHERE key='event_automation_config' AND ${actorGuard}`).bind(id),
-            db.prepare(`UPDATE event_automation_jobs SET status='failed',error='Отменено владельцем',cancelled_at=?,cancel_reason='Отменено владельцем',lease_token=NULL,lease_until=NULL WHERE status IN ('pending','processing') AND ${actorGuard}`).bind(timestamp,id),
+            db.prepare(`UPDATE event_automation_jobs SET status='failed',error='Отменено владельцем',cancelled_at=?,cancel_reason='Отменено владельцем',lease_token=NULL,lease_until=NULL WHERE (status IN ('pending','processing') OR (status='failed' AND error='Отменено владельцем' AND cancelled_at IS NULL)) AND ${actorGuard}`).bind(timestamp,id),
             db.prepare(`UPDATE events SET status='cancelled',
               winner_ticket=CASE WHEN status='completed' THEN NULL ELSE winner_ticket END,
               winner_user_id=CASE WHEN status='completed' THEN NULL ELSE winner_user_id END,
