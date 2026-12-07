@@ -8,6 +8,25 @@ export type AppEvent = {
 };
 export type CoinRequest = { id:string; userId:string; userName:string; amount:number; message:string; status:'pending'|'approved'|'rejected'; createdAt:string };
 export type ProjectSettings = { participationEnabled:boolean; coinRequestsEnabled:boolean; supportEnabled:boolean; announcement:string; supportResponseHours:number };
+export type SiteContent = {
+  brandName:string; brandTagline:string; pageTitle:string; metaDescription:string;
+  heroEyebrow:string; heroTitle:string; heroDescription:string; heroPrimaryCta:string; heroSecondaryCta:string;
+  eventsHeading:string; eventsDescription:string; ticketsEyebrow:string; ticketsTitle:string; ticketsDescription:string;
+  ticketsEmptyTitle:string; ticketsEmptyText:string; resultsTitle:string; resultsDescription:string; footerText:string;
+  navEventsLabel:string; navTicketsLabel:string; navResultsLabel:string; navBalanceLabel:string; navHowLabel:string; navSupportLabel:string; navTelegramLabel:string;
+  balanceTitle:string; balanceDescription:string; profileTitle:string; profileDescription:string; howTitle:string; howDescription:string; supportTitle:string; supportDescription:string;
+  accentColor:string; backgroundColor:string; surfaceColor:string;
+  logoAssetKey:string|null; heroAssetKey:string|null; faviconAssetKey:string|null;
+};
+export type EventAutomationTemplate = {
+  title:string; subtitle:string; category:string; prizeType:string; prizeName:string;
+  totalTickets:number; ticketPrice:number; imageId:string|null;
+};
+export type EventAutomationRun = {id:string;scheduledFor:string;status:'queued'|'running'|'completed'|'partial'|'failed';totalJobs:number;createdJobs:number;failedJobs:number;createdAt:string;completedAt:string|null};
+export type EventAutomationConfig = {
+  enabled:boolean; mode:'interval'|'once'; intervalDays:number; scheduledAt:string|null; nextRunAt:number|null;
+  regions:string[]; template:EventAutomationTemplate;
+};
 export type SupportMessage = { id:string; senderId:string; senderName:string; isAdmin:boolean; internal:boolean; body:string; createdAt:string };
 export type SupportThread = {
   id:string; userId:string; userName:string; subject:string; eventId:string|null; eventTitle:string|null;
@@ -21,7 +40,7 @@ export type AppState = {
   transactions:{id:string;label:string;amount:number;createdAt:string}[];
   adminUsers:AdminUser[];
   contactMessages:{id:string;userId:string;userName:string;eventId:string|null;eventTitle:string|null;message:string;createdAt:string}[];
-  supportThreads:SupportThread[]; settings:ProjectSettings;
+  supportThreads:SupportThread[]; settings:ProjectSettings; siteContent:SiteContent; eventAutomation:EventAutomationConfig; automationRuns:EventAutomationRun[];
   adminTransactions:{id:string;userId:string;userName:string;label:string;amount:number;createdAt:string}[];
   auditLog:{id:string;actorId:string;actorName:string;action:string;targetId:string;details:string;createdAt:string}[];
   adminParticipants:{eventId:string;userId:string;userName:string;ticketNumbers:number[]}[];
@@ -34,6 +53,10 @@ export type EventAction =
   | {kind:'requestCoins';amount:number;message:string}
   | {kind:'reviewRequest';id:string;approved:boolean}
   | {kind:'createCategory';name:string}
+  | {kind:'updateCategory';name:string;newName:string}
+  | {kind:'deleteCategory';name:string;replacement?:string}
+  | {kind:'updateSiteContent';content:SiteContent}
+  | {kind:'updateEventAutomation';config:EventAutomationConfig}
   | ({kind:'createEvent'} & EventFields)
   | ({kind:'updateEvent';eventId:string} & EventFields)
   | {kind:'setEventStatus';eventId:string;status:'active'|'paused'|'cancelled';reason:string}
