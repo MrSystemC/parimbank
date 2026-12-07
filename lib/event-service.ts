@@ -361,7 +361,7 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
         if(!name || name.length>50)throw new AppError('Поле «Категория» должно содержать от 1 до 50 символов.');
         const key=categoryKey(name);
         if((await getCategories(db)).some(existing=>categoryKey(existing)===key))break;
-        const count=await db.prepare('SELECT COUNT(*) AS n FROM category_registry WHERE created_by IS NOT NULL').first<Row>();
+        const count=await db.prepare('SELECT COUNT(*) AS n FROM event_categories').first<Row>();
         if(Number(count?.n||0)>=MAX_CUSTOM_CATEGORIES)throw new AppError(`Можно добавить не более ${MAX_CUSTOM_CATEGORIES} пользовательских категорий.`,409);
         const changed=await db.batch([
           db.prepare(`INSERT INTO category_registry(normalized_name,name,created_by,created_at,updated_at)
