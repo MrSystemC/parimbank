@@ -3,6 +3,10 @@ import { AppError, getAdministrativeContext } from './event-service';
 
 const ALLOWED_KEYS = new Set(['logo','hero','favicon']);
 const MAX_BYTES = 2_000_000;
+function assertSameOrigin(request:Request):void {
+  const origin=request.headers.get('origin');
+  if(!origin||new URL(origin).origin!==new URL(request.url).origin)throw new AppError('Запрос отклонён: неверный источник.',403);
+}
 type Row = Record<string, unknown>;
 
 function validImage(bytes:Uint8Array, type:string):boolean {
@@ -14,6 +18,7 @@ function validImage(bytes:Uint8Array, type:string):boolean {
 }
 
 export async function uploadSiteAsset(request:Request):Promise<{assetKey:string;url:string;size:number}> {
+  assertSameOrigin(request);
   const ctx=await getAdministrativeContext();
   if(!['owner','admin'].includes(ctx.role))throw new AppError('Изменять оформление сайта может только владелец или администратор.',403);
   const form=await request.formData();
@@ -35,7 +40,8 @@ export async function uploadSiteAsset(request:Request):Promise<{assetKey:string;
   return {assetKey,url:`/api/site-assets/${assetKey}?v=${timestamp}`,size:bytes.length};
 }
 
-export async function deleteSiteAsset(assetKey:string):Promise<void> {
+export async function deleteSiteAsset(assetKey:string,request:Request):Promise<void> {
+  assertSameOrigin(request);
   const ctx=await getAdministrativeContext();
   if(!['owner','admin'].includes(ctx.role))throw new AppError('Изменять оформление сайта может только владелец или администратор.',403);
   if(!ALLOWED_KEYS.has(assetKey))throw new AppError('Неизвестный тип изображения сайта.');
