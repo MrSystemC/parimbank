@@ -11,6 +11,8 @@ export type ProjectSettings = { participationEnabled:boolean; coinRequestsEnable
 export type SiteContent = {
   brandName:string; brandTagline:string; pageTitle:string; metaDescription:string;
   heroEyebrow:string; heroTitle:string; heroDescription:string; heroPrimaryCta:string; heroSecondaryCta:string;
+  eventsHeading:string; eventsDescription:string; ticketsEyebrow:string; ticketsTitle:string; ticketsDescription:string;
+  ticketsEmptyTitle:string; ticketsEmptyText:string; resultsTitle:string; resultsDescription:string; footerText:string;
   accentColor:string; backgroundColor:string; surfaceColor:string;
   logoAssetKey:string|null; heroAssetKey:string|null; faviconAssetKey:string|null;
 };
@@ -18,6 +20,7 @@ export type EventAutomationTemplate = {
   title:string; subtitle:string; category:string; prizeType:string; prizeName:string;
   totalTickets:number; ticketPrice:number; imageId:string|null;
 };
+export type EventAutomationRun = {id:string;scheduledFor:string;status:'queued'|'running'|'completed'|'partial'|'failed';totalJobs:number;createdJobs:number;failedJobs:number;createdAt:string;completedAt:string|null};
 export type EventAutomationConfig = {
   enabled:boolean; mode:'interval'|'once'; intervalDays:number; scheduledAt:string|null; nextRunAt:number|null;
   regions:string[]; template:EventAutomationTemplate;
@@ -35,7 +38,7 @@ export type AppState = {
   transactions:{id:string;label:string;amount:number;createdAt:string}[];
   adminUsers:AdminUser[];
   contactMessages:{id:string;userId:string;userName:string;eventId:string|null;eventTitle:string|null;message:string;createdAt:string}[];
-  supportThreads:SupportThread[]; settings:ProjectSettings; siteContent:SiteContent; eventAutomation:EventAutomationConfig;
+  supportThreads:SupportThread[]; settings:ProjectSettings; siteContent:SiteContent; eventAutomation:EventAutomationConfig; automationRuns:EventAutomationRun[];
   adminTransactions:{id:string;userId:string;userName:string;label:string;amount:number;createdAt:string}[];
   auditLog:{id:string;actorId:string;actorName:string;action:string;targetId:string;details:string;createdAt:string}[];
   adminParticipants:{eventId:string;userId:string;userName:string;ticketNumbers:number[]}[];
