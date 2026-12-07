@@ -21,6 +21,11 @@ const DEFAULT_SITE_CONTENT:SiteContent={
   ticketsEmptyTitle:'Ваш первый билет ещё впереди',ticketsEmptyText:'Выберите понравившийся приз и получите билет за игровые монеты. Его номер сразу появится здесь.',
   resultsTitle:'Результаты розыгрышей',resultsDescription:'Победитель каждого розыгрыша определяется автоматически и случайно.',
   footerText:'Бесплатные игровые монеты · Локальное сообщество',
+  navEventsLabel:'Розыгрыши',navTicketsLabel:'Мои билеты',navResultsLabel:'Результаты',navBalanceLabel:'Баланс',navHowLabel:'Как это работает',navSupportLabel:'Сообщения',navTelegramLabel:'Telegram-кабинет',
+  balanceTitle:'Мой баланс',balanceDescription:'Игровые монеты выдаются бесплатно по запросу. Пополнить баланс может только администратор.',
+  profileTitle:'Ваш профиль',profileDescription:'Управляйте участием, отслеживайте билеты и держите баланс под контролем.',
+  howTitle:"Как устроен Пар'ИМБА'нК",howDescription:'От первого запроса монет до результата — всего несколько шагов.',
+  supportTitle:'Сообщения',supportDescription:'Задавайте вопросы и получайте ответы администрации в одном диалоге.',
   accentColor:'#caff45',backgroundColor:'#090c10',surfaceColor:'#141b20',
   logoAssetKey:null,heroAssetKey:null,faviconAssetKey:null,
 };
@@ -440,6 +445,8 @@ async function performActionForContext(ctx:Context,body:Row):Promise<AppState> {
           ticketsEyebrow:textField('ticketsEyebrow',100),ticketsTitle:textField('ticketsTitle',100),ticketsDescription:textField('ticketsDescription',300),
           ticketsEmptyTitle:textField('ticketsEmptyTitle',100),ticketsEmptyText:textField('ticketsEmptyText',300),
           resultsTitle:textField('resultsTitle',100),resultsDescription:textField('resultsDescription',300),footerText:textField('footerText',200),
+          navEventsLabel:textField('navEventsLabel',50),navTicketsLabel:textField('navTicketsLabel',50),navResultsLabel:textField('navResultsLabel',50),navBalanceLabel:textField('navBalanceLabel',50),navHowLabel:textField('navHowLabel',50),navSupportLabel:textField('navSupportLabel',50),navTelegramLabel:textField('navTelegramLabel',50),
+          balanceTitle:textField('balanceTitle',100),balanceDescription:textField('balanceDescription',300),profileTitle:textField('profileTitle',100),profileDescription:textField('profileDescription',300),howTitle:textField('howTitle',100),howDescription:textField('howDescription',300),supportTitle:textField('supportTitle',100),supportDescription:textField('supportDescription',300),
           accentColor:hex(input.accentColor,'Акцентный цвет'),backgroundColor:hex(input.backgroundColor,'Фон'),surfaceColor:hex(input.surfaceColor,'Поверхности'),
           logoAssetKey:asset(input.logoAssetKey,'Логотип'),heroAssetKey:asset(input.heroAssetKey,'Главное изображение'),faviconAssetKey:asset(input.faviconAssetKey,'Favicon'),
         };
