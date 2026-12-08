@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Use the public-repository Linux slim pool as an alternate runner class.
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,7 +36,8 @@ jobs:
           if-no-files-found: ignore
 
   check-telegram-miniapp:
-    runs-on: ubuntu-latest
+    # This job also needs a Linux workerd runtime for the Miniflare smoke test.
+    runs-on: ubuntu-slim
     timeout-minutes: 15
     defaults:
       run:
