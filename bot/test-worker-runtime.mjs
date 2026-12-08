@@ -2,7 +2,8 @@
 // no account, credential, Telegram API or Site is contacted by this test.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, createFetchMock, Log, LogLevel } from 'miniflare';
+import miniflare from 'miniflare';
+const { Miniflare, createFetchMock, Log, LogLevel } = miniflare;
 import { eventRef } from './handler.mjs';
 
 const bindings={
