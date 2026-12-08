@@ -2,7 +2,9 @@
 // no account, credential, Telegram API or Site is contacted by this test.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, createFetchMock, Log, LogLevel } from 'miniflare';
+import { readFile } from 'node:fs/promises';
+import miniflareModule from 'miniflare';
+const { Miniflare, Log, LogLevel } = miniflareModule;
 import { eventRef } from './handler.mjs';
 
 const bindings={
@@ -11,48 +13,69 @@ const bindings={
   SITE_URL:'https://site.example', SITES_SERVICE_TOKEN:'fake-runtime-site-service-token',
   TELEGRAM_BRIDGE_SECRET:'fake-runtime-bridge-secret-0123456789',
 };
-const fetchMock=createFetchMock();fetchMock.disableNetConnect();
 const calls=[];
-// Miniflare passes streaming request bodies to Undici. Buffer only inside this
-// mock dispatcher so assertions can inspect the real workerd request payload.
-const originalDispatch=fetchMock.dispatch.bind(fetchMock);
-fetchMock.dispatch=(options,handler)=>{
-  void (async()=>{
-    const chunks=[];
-    if(options.body!==null && options.body!==undefined){
-      if(typeof options.body==='string' || options.body instanceof Uint8Array)chunks.push(Buffer.from(options.body));
-      else for await(const chunk of options.body)chunks.push(Buffer.from(chunk));
+let redirectBridge=false;
+const outboundService={
+  type:'fetcher',
+  handler:async request=>{
+    const url=new URL(request.url);
+    const rawBody=request.body?await request.clone().text():'';
+    const body=rawBody?JSON.parse(rawBody):null;
+    calls.push({origin:url.origin,path:url.pathname,headers:new Headers(request.headers),body});
+    if(url.origin==='https://api.telegram.org'){
+      const method=url.pathname.split('/').at(-1);
+      assert(['getMe','sendMessage','answerCallbackQuery'].includes(method),'Unexpected Telegram API method');
+      return Response.json({ok:true,result:method==='getMe'?{id:123456,is_bot:true,username:'Parimbank_Bot'}:{message_id:1}});
     }
-    const body=Buffer.concat(chunks).toString('utf8');
-    calls.push({origin:String(options.origin),path:options.path,headers:new Headers(options.headers),body:body?JSON.parse(body):null});
-    originalDispatch({...options,body},handler);
-  })().catch(error=>handler.onError(error));
-  return true;
+    if(url.origin===bindings.SITE_URL){
+      assert.equal(url.pathname,'/api/telegram/bridge');
+      if(redirectBridge)return new Response(null,{status:302,headers:{location:'https://credential-sink.invalid/collect'}});
+      assert(['status','state','requestCoins'].includes(body?.kind));
+      return Response.json(body.kind==='status'?{linked:true}:body.kind==='state'?state:{state});
+    }
+    throw new Error('Unexpected outbound request origin');
+  },
 };
-const telegram=fetchMock.get('https://api.telegram.org');
-for(const method of ['getMe','sendMessage','answerCallbackQuery'])telegram.intercept({path:`/bot${bindings.TELEGRAM_BOT_TOKEN}/${method}`,method:'POST'}).reply(200,JSON.stringify({ok:true,result:method==='getMe'?{id:123456,is_bot:true,username:'Parimbank_Bot'}:{message_id:1}}),{headers:{'content-type':'application/json'}}).persist();
 const state={
   user:{id:'participant',name:'Участник',balance:1500,status:'active',role:'user',isAdmin:false,isOwner:false},
   events:[{id:'runtime-event',title:'Приз из общего каталога',subtitle:'Описание',prizeName:'Подарочный набор',prizeType:'Товар',region:'Пермский край',city:'Пермь',category:'Для дома',totalTickets:100,soldTickets:0,ticketPrice:100,status:'active',startsAt:'2026-01-01T00:00:00.000Z',archived:false,myTickets:[]}],
   transactions:[],requests:[],notifications:[],settings:{participationEnabled:true,coinRequestsEnabled:true},categories:['Для дома'],
 };
-let redirectBridge=false;
-fetchMock.get(bindings.SITE_URL).intercept({path:'/api/telegram/bridge',method:'POST'}).reply(options=>{
-  const payload=JSON.parse(String(options.body));
-  if(redirectBridge)return {statusCode:302,data:'',responseOptions:{headers:{location:'https://credential-sink.invalid/collect'}}};
-  assert(['status','state','requestCoins'].includes(payload.kind));
-  return {statusCode:200,data:JSON.stringify(payload.kind==='status'?{linked:true}:payload.kind==='state'?state:{state}),responseOptions:{headers:{'content-type':'application/json'}}};
-}).persist();
-
-const options={scriptPath:fileURLToPath(new URL('./worker.mjs',import.meta.url)),modules:true,modulesRoot:fileURLToPath(new URL('./',import.meta.url)),compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],cf:false,fetchMock,log:new Log(LogLevel.NONE)};
-const miniflare=new Miniflare({...options,bindings:{}});
+const moduleNames=['worker.mjs','client.mjs','handler.mjs'];
+const modules=Object.fromEntries(await Promise.all(moduleNames.map(async name=>[
+  name,{type:'esm',contents:await readFile(new URL(`./${name}`,import.meta.url),'utf8')},
+])));
+const modulesRoot=fileURLToPath(new URL('./',import.meta.url));
+const envBindings=values=>Object.fromEntries(Object.entries(values).map(([name,value])=>[name,{type:'text',value}]));
+const workerOptions={
+  config:{
+    name:'telegram-runtime-test',
+    compatibilityDate:'2026-05-15',
+    compatibilityFlags:['nodejs_compat'],
+    env:envBindings({BOT_ENABLED:'false'}),
+    manifest:{
+      mainModule:'worker.mjs',
+      modulesRoot,
+      modules,
+    },
+  },
+  dev:{outboundService},
+};
+const options={cf:false,log:new Log(LogLevel.NONE),workers:[workerOptions]};
+const miniflare=new Miniflare(options);
 const update=(text,id)=>({update_id:id,message:{message_id:id,chat:{id:123,type:'private'},from:{id:123,is_bot:false},text}});
 const request=(body,secret=bindings.TELEGRAM_WEBHOOK_SECRET)=>miniflare.dispatchFetch('https://worker.example/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify(body)});
 try{
   let response=await miniflare.dispatchFetch('https://worker.example/health');
   assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,enabled:false});
   response=await request(update('/events',1));assert.equal(response.status,503);assert.equal(calls.length,0);
-  await miniflare.setOptions({...options,bindings});
+  await miniflare.setOptions({
+    ...options,
+    workers:[{
+      ...workerOptions,
+      config:{...workerOptions.config,env:envBindings(bindings)},
+    }],
+  });
   response=await miniflare.dispatchFetch('https://worker.example/health');assert.deepEqual(await response.json(),{ok:true,enabled:true});
   response=await request(update('/events',2),'not-the-secret');assert.equal(response.status,401);assert.equal(calls.length,0);
   console.log('PASS workerd module import, credential-free paused default, health and webhook header authentication');
@@ -85,6 +108,5 @@ try{
   console.log('PASS workerd manual redirect refusal and retry response without credentials leaving the configured origins');
 }finally{
   await miniflare.dispose();
-  await fetchMock.close();
 }
 console.log('Worker runtime smoke passed using mocked outbound APIs only; it does not measure production CPU usage.');
