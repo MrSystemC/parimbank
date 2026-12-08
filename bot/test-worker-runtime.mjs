@@ -2,6 +2,7 @@
 // no account, credential, Telegram API or Site is contacted by this test.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import miniflareModule from 'miniflare';
 const { Miniflare, Log, LogLevel } = miniflareModule;
 import { eventRef } from './handler.mjs';
@@ -40,15 +41,38 @@ const state={
   events:[{id:'runtime-event',title:'Приз из общего каталога',subtitle:'Описание',prizeName:'Подарочный набор',prizeType:'Товар',region:'Пермский край',city:'Пермь',category:'Для дома',totalTickets:100,soldTickets:0,ticketPrice:100,status:'active',startsAt:'2026-01-01T00:00:00.000Z',archived:false,myTickets:[]}],
   transactions:[],requests:[],notifications:[],settings:{participationEnabled:true,coinRequestsEnabled:true},categories:['Для дома'],
 };
-const options={scriptPath:fileURLToPath(new URL('./worker.mjs',import.meta.url)),modules:true,modulesRoot:fileURLToPath(new URL('./',import.meta.url)),compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],cf:false,dev:{outboundService},log:new Log(LogLevel.NONE)};
-const miniflare=new Miniflare({...options,bindings:{}});
+const workerSource=await readFile(new URL('./worker.mjs',import.meta.url),'utf8');
+const modulesRoot=fileURLToPath(new URL('./',import.meta.url));
+const envBindings=values=>Object.fromEntries(Object.entries(values).map(([name,value])=>[name,{type:'text',value}]));
+const workerOptions={
+  config:{
+    name:'telegram-runtime-test',
+    compatibilityDate:'2026-05-15',
+    compatibilityFlags:['nodejs_compat'],
+    env:envBindings({BOT_ENABLED:'false'}),
+    manifest:{
+      mainModule:'worker.mjs',
+      modulesRoot,
+      modules:{'worker.mjs':{type:'esm',contents:workerSource}},
+    },
+  },
+  dev:{outboundService},
+};
+const options={cf:false,log:new Log(LogLevel.NONE),workers:[workerOptions]};
+const miniflare=new Miniflare(options);
 const update=(text,id)=>({update_id:id,message:{message_id:id,chat:{id:123,type:'private'},from:{id:123,is_bot:false},text}});
 const request=(body,secret=bindings.TELEGRAM_WEBHOOK_SECRET)=>miniflare.dispatchFetch('https://worker.example/webhook',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Bot-Api-Secret-Token':secret},body:JSON.stringify(body)});
 try{
   let response=await miniflare.dispatchFetch('https://worker.example/health');
   assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,enabled:false});
   response=await request(update('/events',1));assert.equal(response.status,503);assert.equal(calls.length,0);
-  await miniflare.setOptions({...options,bindings});
+  await miniflare.setOptions({
+    ...options,
+    workers:[{
+      ...workerOptions,
+      config:{...workerOptions.config,env:envBindings(bindings)},
+    }],
+  });
   response=await miniflare.dispatchFetch('https://worker.example/health');assert.deepEqual(await response.json(),{ok:true,enabled:true});
   response=await request(update('/events',2),'not-the-secret');assert.equal(response.status,401);assert.equal(calls.length,0);
   console.log('PASS workerd module import, credential-free paused default, health and webhook header authentication');
