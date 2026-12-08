@@ -2,6 +2,12 @@
 
 Клубные розыгрыши по городам: бесплатные игровые монеты, билеты, результаты, переписка с администрацией и панель управления. Новый экземпляр приложения запускается с пустым каталогом. Организатор создаёт розыгрыши, добавляет свои призы и отвечает за их передачу победителям.
 
+## Добровольная поддержка проекта
+
+Если вам пригодился ПарИМБАнк, вы можете поддержать проект переводом от 2 ₽ через ЮMoney. Получатель — физическое лицо. Сохраните код PIB, чтобы проверить поступление после сверки. Участие в розыгрышах бесплатно и не зависит от перевода. [Поддержать проект](https://parimbank-podderzhka.scentedchili2.chatgpt.site/operation.html)
+
+If you find ParIMBAnk useful, you can support the project with a voluntary transfer in Russian rubles through YooMoney. Save your PIB code to check when the recipient confirms the transfer. [Support ParIMBAnk](https://parimbank-podderzhka.scentedchili2.chatgpt.site/operation.html)
+
 ## Руководства
 
 - [Установка, запуск и размещение](docs/INSTALL_RU.md)
