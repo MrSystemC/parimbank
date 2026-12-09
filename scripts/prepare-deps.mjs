@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 
 function run(args, { allowFailure = false } = {}) {
   console.log("\n$ npm " + args.join(" "));
@@ -52,20 +53,20 @@ const audit = spawnSync("npm", [
 if (audit.error) throw audit.error;
 writeFileSync("audit.json", audit.stdout || "{}");
 const report = JSON.parse(audit.stdout || "{}");
-console.log("AUDIT_SUMMARY=" + JSON.stringify({
-  metadata: report.metadata?.vulnerabilities,
-  packages: Object.entries(report.vulnerabilities || {}).map(([name, item]) => ({
+console.log("AUDIT_METADATA=" + JSON.stringify(report.metadata?.vulnerabilities || {}));
+for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+  console.log("AUDIT_PACKAGE=" + JSON.stringify({
     name, severity: item.severity, isDirect: item.isDirect, fixAvailable: item.fixAvailable
-  }))
-}));
-
-function emitBase64Chunks(label, path) {
-  const encoded = Buffer.from(readFileSync(path)).toString("base64");
-  console.log(label + "_BEGIN");
-  for (let offset = 0, index = 0; offset < encoded.length; offset += 3000, index += 1) {
-    console.log(label + "_CHUNK_" + String(index).padStart(4, "0") + ":" + encoded.slice(offset, offset + 3000));
-  }
-  console.log(label + "_END");
+  }));
 }
-emitBase64Chunks("PACKAGE_JSON", "package.json");
-emitBase64Chunks("PACKAGE_LOCK", "package-lock.json");
+
+function emitCompressedBase64Chunks(label, path) {
+  const encoded = gzipSync(readFileSync(path), { level: 9 }).toString("base64");
+  console.log(label + "_GZIP_BEGIN");
+  for (let offset = 0, index = 0; offset < encoded.length; offset += 1500, index += 1) {
+    console.log(label + "_GZIP_CHUNK_" + String(index).padStart(4, "0") + ":" + encoded.slice(offset, offset + 1500));
+  }
+  console.log(label + "_GZIP_END");
+}
+emitCompressedBase64Chunks("PACKAGE_JSON", "package.json");
+emitCompressedBase64Chunks("PACKAGE_LOCK", "package-lock.json");
