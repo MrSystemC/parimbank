@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node runner.mjs",
-    "test": "node test-bot.mjs && node test-worker.mjs && node test-configure-webhook.mjs && node test-miniapp.mjs",
+    "test": "node test-bot.mjs && node test-worker.mjs && node test-configure-webhook.mjs && node test-miniapp.mjs && node test-miniapp-ui.mjs",
     "check": "npm test && npm run test:runtime",
     "test:runtime": "node test-worker-runtime.mjs",
     "configure:webhook": "node configure-webhook.mjs",
