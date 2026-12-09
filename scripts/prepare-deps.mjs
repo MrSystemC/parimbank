@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
 
 function run(args, { allowFailure = false } = {}) {
   console.log("\n$ npm " + args.join(" "));
@@ -63,20 +62,13 @@ const audit = spawnSync("npm", [
 if (audit.error) throw audit.error;
 writeFileSync("audit.json", audit.stdout || "{}");
 const report = JSON.parse(audit.stdout || "{}");
-console.log("AUDIT_METADATA=" + JSON.stringify(report.metadata?.vulnerabilities || {}));
+const vulnerabilities = report.metadata?.vulnerabilities || {};
+console.log("AUDIT_METADATA=" + JSON.stringify(vulnerabilities));
 for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
   console.log("AUDIT_PACKAGE=" + JSON.stringify({
     name, severity: item.severity, isDirect: item.isDirect, fixAvailable: item.fixAvailable
   }));
 }
-
-function emitCompressedBase64Chunks(label, path) {
-  const encoded = gzipSync(readFileSync(path), { level: 9 }).toString("base64");
-  console.log(label + "_GZIP_BEGIN");
-  for (let offset = 0, index = 0; offset < encoded.length; offset += 1500, index += 1) {
-    console.log(label + "_GZIP_CHUNK_" + String(index).padStart(4, "0") + ":" + encoded.slice(offset, offset + 1500));
-  }
-  console.log(label + "_GZIP_END");
+if (vulnerabilities.total !== 0) {
+  throw new Error("Dependency audit must be clean before release: " + JSON.stringify(vulnerabilities));
 }
-emitCompressedBase64Chunks("PACKAGE_JSON", "package.json");
-emitCompressedBase64Chunks("PACKAGE_LOCK", "package-lock.json");
