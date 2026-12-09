@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,14 +21,21 @@ const isTermux = Boolean(
 );
 const forceWorkerRuntime = process.env.PARIMBANK_RUN_WORKER_RUNTIME === '1';
 const skipNativeWorkerRuntime = isTermux && !forceWorkerRuntime;
+const botRuntimeInstalled = existsSync(resolve(projectRoot, 'bot/node_modules/miniflare/package.json'));
 const testFiles = readdirSync(resolve(projectRoot, 'tests'))
   .filter(file => /^test-.*\.mjs$/.test(file))
   .sort();
 
 for (const file of testFiles) {
-  if (skipNativeWorkerRuntime && file === 'test-telegram-worker-runtime.mjs') {
+  if (file === 'test-telegram-worker-runtime.mjs' && skipNativeWorkerRuntime) {
     console.warn(
-      'SKIP test-telegram-worker-runtime.mjs: native workerd/Miniflare is not supported reliably in Termux Android (tcmalloc aligned mmap failure). This test remains enabled in Ubuntu GitHub Actions. Set PARIMBANK_RUN_WORKER_RUNTIME=1 only on a compatible host.',
+      'SKIP test-telegram-worker-runtime.mjs: native workerd/Miniflare is not supported reliably in Termux Android (tcmalloc aligned mmap failure). Run the dedicated bot runtime test on a compatible host.',
+    );
+    continue;
+  }
+  if (file === 'test-telegram-worker-runtime.mjs' && !botRuntimeInstalled) {
+    console.warn(
+      'SKIP test-telegram-worker-runtime.mjs: bot dependencies are not installed in the root workspace. The dedicated Telegram Mini App CI job runs npm ci and npm run test:runtime from bot/. For a local runtime test, run npm ci --prefix bot first.',
     );
     continue;
   }

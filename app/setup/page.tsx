@@ -12,6 +12,7 @@ function returnPath(): string {
 }
 
 export default function SetupPage() {
+  const [setupToken, setSetupToken] = useState("");
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +39,7 @@ export default function SetupPage() {
     if (password !== confirmation) { setError("Пароли не совпадают."); return; }
     setBusy(true);
     try {
-      const response = await fetch("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, username, password }) });
+      const response = await fetch("/api/auth/setup", { method: "POST", headers: { "Content-Type": "application/json", "X-ParIMBANK-Setup-Token": setupToken }, body: JSON.stringify({ name, username, password }) });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Первичная настройка не выполнена.");
       window.location.assign(returnPath());
@@ -55,6 +56,7 @@ export default function SetupPage() {
     <h1>Создайте аккаунт владельца.</h1>
     <p>Этот аккаунт получит полный доступ к админ-панели, настройкам проекта, пользователям, монетам и розыгрышам.</p>
     {checking ? <div className="auth-status">Проверяем, завершена ли первичная настройка…</div> : available ? <form className="auth-form" onSubmit={submit}>
+      <label>Одноразовый код настройки<input required minLength={32} maxLength={256} type="password" autoComplete="off" spellCheck={false} value={setupToken} onChange={(event) => setSetupToken(event.target.value)} placeholder="Код, выданный оператором" /><small>Код первичной настройки должен быть получен у владельца инфраструктуры.</small></label>
       <label>Имя владельца<input required maxLength={80} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Например, Mikle" /></label>
       <label>Логин владельца<input required minLength={3} maxLength={32} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="admin" /><small>Сохраните логин в менеджере паролей.</small></label>
       <label>Пароль<input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Не менее 8 символов" /></label>
