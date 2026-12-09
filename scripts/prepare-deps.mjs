@@ -48,7 +48,7 @@ writeFileSync(protocolPath, protocol.replaceAll(
 run([
   "update", "--package-lock-only", "--ignore-scripts", "--no-fund",
   "--fetch-retries=0", "--fetch-timeout=30000",
-  "@typescript-eslint/eslint-plugin", "@typescript-eslint/parser",
+  "@babel/core", "@typescript-eslint/eslint-plugin", "@typescript-eslint/parser",
   "@typescript-eslint/type-utils", "@typescript-eslint/typescript-estree",
   "@typescript-eslint/utils", "baseline-browser-mapping", "brace-expansion",
   "browserslist", "cross-spawn", "fast-uri", "js-yaml", "minimatch",
