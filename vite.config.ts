@@ -19,32 +19,6 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 export default defineConfig(async ({ command }) => {
   configureToolEnvironment(process.cwd());
 
-  // Vite plugin v2 consumes Wrangler configuration files. Generate the same
-  // per-command config that was previously passed as an inline object.
-  const cloudflareWorkerConfig = {
-    ...localBindingConfig,
-    ...(command === "serve"
-      ? {
-          services: [
-            {
-              binding: "CONNECTORS",
-              service: "sites-connector-preview",
-              entrypoint: "ConnectorPreview",
-            },
-          ],
-        }
-      : {}),
-  };
-  const cloudflareConfigPath = resolve(
-    process.cwd(),
-    ".wrangler/generated-vite-worker.jsonc",
-  );
-  mkdirSync(dirname(cloudflareConfigPath), { recursive: true });
-  writeFileSync(
-    cloudflareConfigPath,
-    JSON.stringify(cloudflareWorkerConfig, null, 2) + "\\n",
-  );
-
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
@@ -110,8 +84,8 @@ export default defineConfig(async ({ command }) => {
                 {
                   config: {
                     name: "sites-connector-preview",
-                    main: "./scripts/connector-preview/worker.mjs",
-                    compatibility_date: "2026-05-15",
+                    entrypoint: "./scripts/connector-preview/worker.mjs",
+                    compatibilityDate: "2026-05-15",
                   },
                 },
               ],
