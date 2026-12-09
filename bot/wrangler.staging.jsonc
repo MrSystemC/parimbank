@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "parimbank-stg-miniapp",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": true,
+  "vars": {
+    "TELEGRAM_BOT_USERNAME": "ParIMBANK_Stage_Bot",
+    "BOT_ENABLED": "true",
+    "SITE_URL": "https://parimbank-stg-bridge.mr-systemc.workers.dev"
+  },
+  "assets": {
+    "directory": "./miniapp",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/webhook",
+      "/health"
+    ]
+  }
+}

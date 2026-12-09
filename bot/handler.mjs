@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { ticketDisplayNumber } from './miniapp/ticket-number.mjs';
 import { ServiceError } from './client.mjs';
 
 export const COMMANDS = [
@@ -43,7 +44,7 @@ export function createHandler({ clients, siteOrigin, botUsername = '', miniAppUr
     let items, size, heading, format;
     if (name === 'tickets') {
       items = state.events.flatMap(event => (Array.isArray(event.myTickets) ? event.myTickets : []).map(ticket => ({ event, ticket }))); size = 10; heading = 'Мои билеты';
-      format = item => `№ ${item.ticket} · ${clip(item.event.title, 100)}${item.event.archived ? ' · архив' : ''}\n${statusText[item.event.status] || 'Статус уточняется'}`;
+      format = item => `№ ${ticketDisplayNumber(item.ticket)} · ${clip(item.event.title, 100)}${item.event.archived ? ' · архив' : ''}\n${statusText[item.event.status] || 'Статус уточняется'}`;
     } else if (name === 'results') {
       items = state.events.filter(event => !event.archived && event.status === 'completed'); size = 5; heading = 'Результаты';
       format = event => `${clip(event.title, 110)}\n${event.winnerTicket == null ? 'Результат пока недоступен.' : `Победивший билет: № ${event.winnerTicket}\n${event.winnerUserId === state.user.id ? 'Это ваш выигрыш. Свяжитесь с администрацией через сайт.' : 'Победитель: ' + clip(event.winnerName || 'Участник', 80)}`}\n${date(event.drawnAt)}`;
