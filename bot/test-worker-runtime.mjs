@@ -41,7 +41,7 @@ const state={
   events:[{id:'runtime-event',title:'Приз из общего каталога',subtitle:'Описание',prizeName:'Подарочный набор',prizeType:'Товар',region:'Пермский край',city:'Пермь',category:'Для дома',totalTickets:100,soldTickets:0,ticketPrice:100,status:'active',startsAt:'2026-01-01T00:00:00.000Z',archived:false,myTickets:[]}],
   transactions:[],requests:[],notifications:[],settings:{participationEnabled:true,coinRequestsEnabled:true},categories:['Для дома'],
 };
-const moduleNames=['worker.mjs','client.mjs','handler.mjs'];
+const moduleNames=['worker.mjs','client.mjs','handler.mjs','miniapp/ticket-number.mjs'];
 const modules=Object.fromEntries(await Promise.all(moduleNames.map(async name=>[
   name,{type:'esm',contents:await readFile(new URL(`./${name}`,import.meta.url),'utf8')},
 ])));
