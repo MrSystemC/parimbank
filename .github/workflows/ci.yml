@@ -63,3 +63,17 @@ jobs:
           name: miniapp-ci-diagnostics
           path: bot/miniapp-*.log
           if-no-files-found: ignore
+
+  package-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create clean source archive
+        run: git archive --format=zip --output="$RUNNER_TEMP/parimbank-source.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parimbank-source
+          path: ${{ runner.temp }}/parimbank-source.zip
+          if-no-files-found: error
+          retention-days: 14
