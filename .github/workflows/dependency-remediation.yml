@@ -1,0 +1,58 @@
+name: Dependency security remediation
+
+on:
+  push:
+    branches:
+      - fix/dependency-lockfile-generation
+    paths:
+      - .github/workflows/dependency-remediation.yml
+      - scripts/prepare-deps.mjs
+      - vite.config.ts
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-remediation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  regenerate-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out remediation branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/dependency-lockfile-generation
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Pin npm version
+        run: npm install --global npm@10.9.2
+
+      - name: Regenerate patched dependency lockfiles
+        run: node scripts/prepare-deps.mjs
+
+      - name: Run application checks
+        run: npm run check
+
+      - name: Build application
+        run: npm run build
+
+      - name: Commit reproducible dependency manifests
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- package.json package-lock.json; then
+            git add package.json package-lock.json
+            git commit -m "chore(deps): patch vulnerable application dependencies"
+            git push origin HEAD:fix/dependency-lockfile-generation
+          else
+            echo "Dependency manifests are already up to date."
+          fi
