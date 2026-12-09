@@ -44,11 +44,6 @@ writeFileSync(protocolPath, protocol.replaceAll(
   "z.record(z.string(), z.unknown())"
 ));
 
-run([
-  "audit", "fix", "--package-lock-only", "--ignore-scripts", "--no-fund",
-  "--fetch-retries=0", "--fetch-timeout=30000"
-], { allowFailure: true });
-
 run(["ci", "--no-fund", "--fetch-retries=0", "--fetch-timeout=30000"]);
 
 const audit = spawnSync("npm", [
