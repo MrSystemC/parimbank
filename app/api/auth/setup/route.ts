@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     });
     if (!gate.ok) return Response.json({ error: gate.message }, { status: gate.status, headers: { "Cache-Control": "no-store" } });
 
-    const expected = env.APP_SETUP_TOKEN;
+    const expected = (env as typeof env & { APP_SETUP_TOKEN?: string }).APP_SETUP_TOKEN;
     if (typeof expected !== "string" || expected.length < 32 || expected.length > 256 || /[^A-Za-z0-9_-]/.test(expected)) {
       return Response.json({ error: "Первичная настройка не подготовлена оператором. Обратитесь к владельцу инфраструктуры." }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
