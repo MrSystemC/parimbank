@@ -8,7 +8,7 @@ export async function requestBody(request: Request): Promise<Record<string, unkn
     throw new AuthError("Передайте данные в формате JSON.", 415);
   }
   const declared = request.headers.get("content-length");
-  if (declared && /^\\d+$/.test(declared) && Number(declared) > MAX_AUTH_BODY_BYTES) {
+  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_AUTH_BODY_BYTES) {
     throw new AuthError("Запрос слишком большой.", 413);
   }
   const reader = request.body?.getReader();
