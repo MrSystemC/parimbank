@@ -1,3 +1,5 @@
+import { ticketDisplayNumber } from './ticket-number.mjs';
+
 (() => {
   'use strict';
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -95,9 +97,9 @@
       '<p class="fineprint">Доступность участия определяется условиями конкретного розыгрыша, настройками проекта и правилами региона.</p>';
   }
   function ticketsPage() {
-    const items=(state.data.events || []).flatMap(event=>(event.myTickets || []).map(ticket=>({event,ticket})));
+    const items=(state.data.events || []).flatMap(event=>(Array.isArray(event.myTickets) ? event.myTickets : []).map(ticket=>({event,ticketNumber:ticketDisplayNumber(ticket)})));
     return header()+'<section class="page-title"><div class="eyebrow">ТВОЯ ИСТОРИЯ УЧАСТИЯ</div><h1>Мои билеты</h1><p>Все билеты из твоего аккаунта — на сайте и в Telegram они одинаковые.</p></section>'+
-      (items.length ? '<div class="stack">'+items.map(item=>'<article class="list-card"><div class="ticket-row"><div class="ticket-icon">'+icons.ticket+'</div><div style="min-width:0"><h3>'+esc(item.event.title)+'</h3><p>'+esc(item.event.prizeName || item.event.prizeType || 'Розыгрыш')+'<br>'+statusLabel(item.event.status)+'</p></div><div class="ticket-number">№ '+esc(item.ticket)+'</div></div></article>').join('')+'</div>' : '<div class="empty"><strong>Пока нет билетов</strong>Выбери интересный дроп и получи первые билеты.</div>')+
+      (items.length ? '<div class="stack">'+items.map(item=>'<article class="list-card"><div class="ticket-row"><div class="ticket-icon">'+icons.ticket+'</div><div style="min-width:0"><h3>'+esc(item.event.title)+'</h3><p>'+esc(item.event.prizeName || item.event.prizeType || 'Розыгрыш')+'<br>'+statusLabel(item.event.status)+'</p></div><div class="ticket-number">№ '+esc(item.ticketNumber)+'</div></div></article>').join('')+'</div>' : '<div class="empty"><strong>Пока нет билетов</strong>Выбери интересный дроп и получи первые билеты.</div>')+
       '<div class="inline-actions"><button class="primary-btn" data-page="drops">Смотреть дропы '+icons.arrow+'</button></div>';
   }
   function balancePage() {
