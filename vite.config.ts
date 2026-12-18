@@ -12,6 +12,11 @@ const D1_DATABASE_NAME =
   process.env.PARIMBA_D1_DATABASE_NAME || "site-creator-d1";
 const { d1, r2 } = hostingConfig;
 
+// Cloudflare's `cf previews deploy` sets this flag for the delegated Vite build.
+// Preview Build Output cannot contain Worker triggers; keep cron triggers in production.
+const isCloudflarePreviewBuild =
+  process.env.CLOUDFLARE_PREVIEW_BUILD === "true";
+
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
@@ -46,7 +51,9 @@ export default defineConfig(async ({ command }) => {
             entrypoint: "./worker/index.ts",
             compatibilityDate: "2026-05-15",
             compatibilityFlags: ["nodejs_compat"],
-            triggers: [{ type: "scheduled", schedule: "* * * * *" }],
+            ...(isCloudflarePreviewBuild
+              ? {}
+              : { triggers: [{ type: "scheduled", schedule: "* * * * *" }] }),
             env: {
               ...loadedConfig.worker.env,
               TELEGRAM_BOT_USERNAME: {
