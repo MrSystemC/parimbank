@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,31 +14,21 @@ const python = ['python3', 'python'].find(executable => {
   return !result.error && result.status === 0;
 });
 if (!python) throw new Error('Python 3 is required for the SQL invariant tests. Install it and make python3 or python available on PATH.');
-const isTermux = Boolean(
-  process.env.TERMUX_VERSION ||
-  process.env.ANDROID_ROOT ||
-  process.env.PREFIX?.includes('/com.termux/'),
-);
-const forceWorkerRuntime = process.env.PARIMBANK_RUN_WORKER_RUNTIME === '1';
-const skipNativeWorkerRuntime = isTermux && !forceWorkerRuntime;
-const botRuntimeInstalled = existsSync(resolve(projectRoot, 'bot/node_modules/miniflare/package.json'));
+
 const testFiles = readdirSync(resolve(projectRoot, 'tests'))
-  .filter(file => /^test-.*\.mjs$/.test(file))
+  .filter(file => /^test-.*\\.mjs$/.test(file))
   .sort();
 
 for (const file of testFiles) {
-  if (file === 'test-telegram-worker-runtime.mjs' && skipNativeWorkerRuntime) {
+  // The Telegram workerd runtime has its own lockfile and dedicated CI job.
+  // Never infer whether it is installed from a cached bot/node_modules folder:
+  // Cloudflare may restore that cache even when root install:ci did not install it.
+  if (file === 'test-telegram-worker-runtime.mjs') {
     console.warn(
-      'SKIP test-telegram-worker-runtime.mjs: native workerd/Miniflare is not supported reliably in Termux Android (tcmalloc aligned mmap failure). Run the dedicated bot runtime test on a compatible host.',
-    );
-    continue;
-  }
-  if (file === 'test-telegram-worker-runtime.mjs' && !botRuntimeInstalled) {
-    console.warn(
-      'SKIP test-telegram-worker-runtime.mjs: bot dependencies are not installed in the root workspace. The dedicated Telegram Mini App CI job runs npm ci and npm run test:runtime from bot/. For a local runtime test, run npm ci --prefix bot first.',
+      'SKIP test-telegram-worker-runtime.mjs: run the isolated Worker runtime test from bot/ with bot/package-lock.json via the dedicated Telegram CI job.',
     );
     continue;
   }
   run(process.execPath, [resolve(projectRoot, 'tests', file)]);
 }
-for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => /^test_.*\.py$/.test(file)).sort()) run(python, [resolve(projectRoot, 'tests', file)]);
+for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => /^test_.*\\.py$/.test(file)).sort()) run(python, [resolve(projectRoot, 'tests', file)]);
