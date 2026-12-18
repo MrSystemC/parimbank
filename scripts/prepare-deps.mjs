@@ -31,7 +31,7 @@ run([
 run([
   "install", "--package-lock-only", "--ignore-scripts", "--no-fund",
   "--fetch-retries=0", "--fetch-timeout=30000", "--save-dev", "--save-exact",
-  "@cloudflare/vite-plugin@1.37.1", "@types/react@19.3.3",
+  "@cloudflare/vite-plugin@2.0.1", "@types/react@19.3.3",
   "@types/react-dom@19.3.0", "@vitejs/plugin-rsc@0.5.41",
   "drizzle-kit@0.31.11", "eslint-config-next@16.5.1",
   "vinext@1.4.8", "vite@8.4.2", "wrangler@4.172.0"
