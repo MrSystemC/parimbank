@@ -16,7 +16,7 @@ const python = ['python3', 'python'].find(executable => {
 if (!python) throw new Error('Python 3 is required for the SQL invariant tests. Install it and make python3 or python available on PATH.');
 
 const testFiles = readdirSync(resolve(projectRoot, 'tests'))
-  .filter(file => /^test-.*\\.mjs$/.test(file))
+  .filter(file => file.startsWith('test-') && file.endsWith('.mjs'))
   .sort();
 
 for (const file of testFiles) {
@@ -31,4 +31,4 @@ for (const file of testFiles) {
   }
   run(process.execPath, [resolve(projectRoot, 'tests', file)]);
 }
-for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => /^test_.*\\.py$/.test(file)).sort()) run(python, [resolve(projectRoot, 'tests', file)]);
+for (const file of readdirSync(resolve(projectRoot, 'tests')).filter(file => file.startsWith('test_') && file.endsWith('.py')).sort()) run(python, [resolve(projectRoot, 'tests', file)]);
