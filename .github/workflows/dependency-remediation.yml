@@ -3,7 +3,7 @@ name: Dependency security remediation
 on:
   push:
     branches:
-      - fix/dependency-lockfile-generation
+      - fix/production-readiness
     paths:
       - .github/workflows/dependency-remediation.yml
       - scripts/prepare-deps.mjs
@@ -25,7 +25,7 @@ jobs:
       - name: Check out remediation branch
         uses: actions/checkout@v4
         with:
-          ref: fix/dependency-lockfile-generation
+          ref: fix/production-readiness
           persist-credentials: true
 
       - name: Set up Node.js
@@ -52,7 +52,7 @@ jobs:
           if ! git diff --quiet -- package.json package-lock.json; then
             git add package.json package-lock.json
             git commit -m "chore(deps): patch vulnerable application dependencies"
-            git push origin HEAD:fix/dependency-lockfile-generation
+            git push origin HEAD:fix/production-readiness
           else
             echo "Dependency manifests are already up to date."
           fi
