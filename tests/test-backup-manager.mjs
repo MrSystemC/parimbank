@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createBackupArtifact, openBackupArtifact, pruneBackups, verifyBackupFile, findOversizedSqlStatements, createBackupWranglerConfig, summarizeSqlStatements, splitSqlStatements, buildRestoreSql, buildRestoreTableCountSql } from '../scripts/backup-manager.mjs';
+import { createBackupArtifact, openBackupArtifact, pruneBackups, verifyBackupFile, findOversizedSqlStatements, createBackupWranglerConfig, summarizeSqlStatements, splitSqlStatements, buildRestoreSql, buildRestoreTableCountSql, buildR2ObjectKeys } from '../scripts/backup-manager.mjs';
 
 const passphrase='local-only-test-passphrase-32-chars';
 const sql=Buffer.from("PRAGMA foreign_keys=OFF;\nCREATE TABLE users(id TEXT PRIMARY KEY, name TEXT);\nINSERT INTO users VALUES('u1','ParIMBANK');\nCREATE TABLE prize_images(id TEXT, image_data BLOB);\nINSERT INTO prize_images VALUES('img1',X'00FF10AA');\n");
@@ -23,6 +23,13 @@ assert.equal(productionConfig.d1_databases[0].database_name,'parimbank-productio
 assert.equal(productionConfig.d1_databases[0].database_id,'adae3cbe-0796-4307-84cb-ffee17f69811');
 assert.throws(()=>createBackupWranglerConfig('site-creator-d1','00000000-0000-4000-8000-000000000000'),/только для подтверждённой Production D1/);
 assert.throws(()=>createBackupWranglerConfig('parimbank-production','00000000-0000-4000-8000-000000000000'),/корректным UUID/);
+const r2Keys=buildR2ObjectKeys('parimbank-backups','parimbank/production','parimbank-production-20261218T120000Z.pbbackup');
+assert.equal(r2Keys.archiveKey,'parimbank/production/parimbank-production-20261218T120000Z.pbbackup');
+assert.equal(r2Keys.manifestKey,r2Keys.archiveKey+'.json');
+assert.throws(()=>buildR2ObjectKeys('bad bucket','backup','parimbank-production-20261218T120000Z.pbbackup'),/корректное имя/);
+assert.throws(()=>buildR2ObjectKeys('parimbank-backups','../private','parimbank-production-20261218T120000Z.pbbackup'),/недопустимый сегмент/);
+assert.throws(()=>buildR2ObjectKeys('parimbank-backups','backup','other-file.pbbackup'),/Недопустимое имя/);
+
 const largeBlobSql="INSERT INTO prize_images(id,image_data) VALUES('large',X'"+'ab'.repeat(60_000)+"');";
 assert.equal(findOversizedSqlStatements(largeBlobSql).length,1,'A BLOB literal exceeding the D1 SQL statement limit must be detected');
 assert.equal(findOversizedSqlStatements("INSERT INTO notes VALUES('semi;colon');").length,0,'Semicolons inside quoted values are not statement boundaries');
