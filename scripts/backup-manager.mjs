@@ -199,6 +199,39 @@ export async function pruneBackups(directory, days = RETENTION_DAYS, now = Date.
   }
   return removed;
 }
+
+export function buildR2ObjectKeys(bucket, prefix, fileName) {
+  if (typeof bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('PARIMBANK_R2_BUCKET должен содержать корректное имя R2 bucket.');
+  if (typeof fileName !== 'string' || !/^parimbank-production-\\d{8}T\\d{6}Z\\.pbbackup$/.test(fileName)) throw new Error('Недопустимое имя резервного архива для R2.');
+  const cleanPrefix = String(prefix || 'parimbank/production').replace(/^\\/+|\\/+$/g, '');
+  const segments = cleanPrefix ? cleanPrefix.split('/') : [];
+  if (segments.some(segment => !/^[a-zA-Z0-9._-]{1,100}$/.test(segment) || segment === '.' || segment === '..')) throw new Error('PARIMBANK_R2_PREFIX содержит недопустимый сегмент пути.');
+  const base = [...segments, fileName].join('/');
+  return { archiveKey: base, manifestKey: base + '.json' };
+}
+
+async function uploadBackupToR2({ archivePath, passphrase, name, config, tempDir }) {
+  const bucket = process.env.PARIMBANK_R2_BUCKET;
+  if (!bucket) return null;
+  const { archiveKey, manifestKey } = buildR2ObjectKeys(bucket, process.env.PARIMBANK_R2_PREFIX, name);
+  const remoteArchive = path.join(tempDir, 'r2-verified.pbbackup');
+  const remoteManifest = remoteArchive + '.json';
+  const args = ['--remote', `--config=${config.configPath}`];
+  runWrangler(['r2','object','put',`${bucket}/${archiveKey}`,`--file=${archivePath}`,'--content-type=application/octet-stream',...args]);
+  runWrangler(['r2','object','put',`${bucket}/${manifestKey}`,`--file=${archivePath}.json`,'--content-type=application/json',...args]);
+  runWrangler(['r2','object','get',`${bucket}/${archiveKey}`,`--file=${remoteArchive}`,...args]);
+  runWrangler(['r2','object','get',`${bucket}/${manifestKey}`,`--file=${remoteManifest}`,...args]);
+  const localHash = sha256(await readFile(archivePath));
+  const remoteHash = sha256(await readFile(remoteArchive));
+  if (!safeEqualHex(localHash, remoteHash)) throw new Error('R2: SHA-256 загруженного архива не совпадает с локальной копией.');
+  const remoteManifestData = JSON.parse(await readFile(remoteManifest, 'utf8'));
+  const localManifestData = JSON.parse(await readFile(archivePath + '.json', 'utf8'));
+  if (JSON.stringify(remoteManifestData) !== JSON.stringify(localManifestData)) throw new Error('R2: загруженный манифест не совпадает с локальным.');
+  const verified = await verifyBackupFile(remoteArchive, passphrase);
+  if (!safeEqualHex(verified.manifest.sha256, localHash)) throw new Error('R2: криптографическая проверка удалённой копии не пройдена.');
+  return { bucket, archiveKey, manifestKey, bytes: verified.fileBytes, sha256: localHash };
+}
+
 async function createBackup() {
   const passphrase = requirePassphrase(), config = await getBuildConfig(), directory = backupDir();
   let tempDir;
@@ -221,11 +254,16 @@ async function createBackup() {
     await rename(tempPath, finalPath);
     await writePrivate(finalPath + '.json', JSON.stringify(manifest, null, 2) + '\n');
     await verifyBackupFile(finalPath, passphrase);
+    const r2Result = await uploadBackupToR2({ archivePath: finalPath, passphrase, name, config, tempDir });
     const removed = await pruneBackups(directory);
     console.log(`\nРезервная копия создана и проверена: ${finalPath}`);
     console.log(`D1: ${config.databaseName} · ${config.databaseId}`);
     console.log(`Размер архива: ${file.length} байт · SHA-256: ${manifest.sha256}`);
-    console.log(`Ротация: 30 дней · удалено старых архивов: ${removed.length}`);
+    if (r2Result) {
+      console.log(`R2: PASS · ${r2Result.bucket}/${r2Result.archiveKey}`);
+      console.log(`R2 SHA-256: ${r2Result.sha256} · удалённая копия скачана и расшифрована для проверки`);
+    } else console.log('R2: не настроен; сохранена локальная зашифрованная копия.');
+    console.log(`Ротация: 30 дней · удалено старых локальных архивов: ${removed.length}`);
   } finally {
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
     await config.cleanup();
