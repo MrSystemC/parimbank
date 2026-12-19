@@ -2,6 +2,36 @@
 
 Резервирование запускается с Android/Termux или Debian. Production Worker и его D1 bindings не меняются.
 
+## Android: Termux + Debian (proot-distro)
+
+Если команды выполняются из Debian внутри Termux и приглашение выглядит как `root@localhost`, домашний каталог `~` — это `/root`, а не каталог проекта. Поэтому сначала перейдите в корень репозитория:
+
+```bash
+cd /data/data/com.termux/files/home/ParIMBA-production-src
+pwd
+test -f package.json && echo "Корень проекта найден"
+```
+
+Локальный файл конфигурации создавайте отдельно от репозитория, в домашнем каталоге Debian:
+
+```bash
+mkdir -p /root/.config/parimbank
+chmod 700 /root/.config/parimbank
+nano /root/.config/parimbank/backup.env
+chmod 600 /root/.config/parimbank/backup.env
+```
+
+Перед командами резервирования, находясь в корне проекта, загружайте переменные так:
+
+```bash
+set -a
+. /root/.config/parimbank/backup.env
+set +a
+npm run backup:r2-check
+```
+
+Не запускайте `npm run backup:r2-check` из `/root`: там нет корневого `package.json`. Если репозиторий перенесён, используйте фактический каталог, в котором одновременно находятся корневые `package.json` и `scripts/backup-manager.mjs`.
+
 ## 1. Локальная конфигурация
 
 Создайте приватный файл:
