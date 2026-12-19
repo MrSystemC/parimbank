@@ -113,9 +113,10 @@ function parseArgs(argv) {
   }
   return options;
 }
-function runWrangler(args, { json = false } = {}) {
+function runWrangler(args, { json = false, apiToken = null } = {}) {
   const full = ['wrangler', ...args];
-  const result = spawnSync('npx', full, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: process.env });
+  const env = apiToken ? { ...process.env, CLOUDFLARE_API_TOKEN: apiToken } : process.env;
+  const result = spawnSync('npx', full, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (result.error) throw result.error;
@@ -213,14 +214,16 @@ export function buildR2ObjectKeys(bucket, prefix, fileName) {
 async function uploadBackupToR2({ archivePath, passphrase, name, config, tempDir }) {
   const bucket = process.env.PARIMBANK_R2_BUCKET;
   if (!bucket) return null;
+  const r2Token = process.env.PARIMBANK_R2_API_TOKEN;
+  if (!r2Token) throw new Error('Для R2 задайте PARIMBANK_R2_API_TOKEN в локальном backup.env. Токен D1 остаётся отдельным.');
   const { archiveKey, manifestKey } = buildR2ObjectKeys(bucket, process.env.PARIMBANK_R2_PREFIX, name);
   const remoteArchive = path.join(tempDir, 'r2-verified.pbbackup');
   const remoteManifest = remoteArchive + '.json';
   const args = ['--remote', `--config=${config.configPath}`];
-  runWrangler(['r2','object','put',`${bucket}/${archiveKey}`,`--file=${archivePath}`,'--content-type=application/octet-stream',...args]);
-  runWrangler(['r2','object','put',`${bucket}/${manifestKey}`,`--file=${archivePath}.json`,'--content-type=application/json',...args]);
-  runWrangler(['r2','object','get',`${bucket}/${archiveKey}`,`--file=${remoteArchive}`,...args]);
-  runWrangler(['r2','object','get',`${bucket}/${manifestKey}`,`--file=${remoteManifest}`,...args]);
+  runWrangler(['r2','object','put',`${bucket}/${archiveKey}`,`--file=${archivePath}`,'--content-type=application/octet-stream',...args],{apiToken:r2Token});
+  runWrangler(['r2','object','put',`${bucket}/${manifestKey}`,`--file=${archivePath}.json`,'--content-type=application/json',...args],{apiToken:r2Token});
+  runWrangler(['r2','object','get',`${bucket}/${archiveKey}`,`--file=${remoteArchive}`,...args],{apiToken:r2Token});
+  runWrangler(['r2','object','get',`${bucket}/${manifestKey}`,`--file=${remoteManifest}`,...args],{apiToken:r2Token});
   const localHash = sha256(await readFile(archivePath));
   const remoteHash = sha256(await readFile(remoteArchive));
   if (!safeEqualHex(localHash, remoteHash)) throw new Error('R2: SHA-256 загруженного архива не совпадает с локальной копией.');
@@ -236,6 +239,8 @@ async function uploadBackupToR2({ archivePath, passphrase, name, config, tempDir
 async function checkR2Access() {
   const bucket = process.env.PARIMBANK_R2_BUCKET;
   if (!bucket) throw new Error('Задайте PARIMBANK_R2_BUCKET в backup.env.');
+  const r2Token = process.env.PARIMBANK_R2_API_TOKEN;
+  if (!r2Token) throw new Error('Задайте PARIMBANK_R2_API_TOKEN в backup.env; не используйте для R2 токен D1.');
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Некорректное имя PARIMBANK_R2_BUCKET.');
   const directory = await import('node:fs/promises').then(fs => fs.mkdtemp(path.join(tmpdir(), 'parimbank-r2-check-')));
   const configPath = path.join(directory, 'wrangler.json');
@@ -248,17 +253,17 @@ async function checkR2Access() {
     await writePrivate(configPath, JSON.stringify({ name: 'parimbank-r2-healthcheck', compatibility_date: '2026-05-15' }) + '\\n');
     await writePrivate(probePath, probe);
     const args = ['--remote', `--config=${configPath}`];
-    runWrangler(['r2','object','put',`${bucket}/${probeKey}`,`--file=${probePath}`,'--content-type=application/octet-stream',...args]);
+    runWrangler(['r2','object','put',`${bucket}/${probeKey}`,`--file=${probePath}`,'--content-type=application/octet-stream',...args],{apiToken:r2Token});
     uploaded = true;
-    runWrangler(['r2','object','get',`${bucket}/${probeKey}`,`--file=${downloadedPath}`,...args]);
+    runWrangler(['r2','object','get',`${bucket}/${probeKey}`,`--file=${downloadedPath}`,...args],{apiToken:r2Token});
     const downloaded = await readFile(downloadedPath);
     if (!downloaded.equals(probe)) throw new Error('R2 health check: скачанный тестовый объект не совпадает с отправленным.');
-    runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',...args]);
+    runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',...args],{apiToken:r2Token});
     uploaded = false;
     console.log(`PASS R2: bucket ${bucket}; upload, download, byte comparison and cleanup succeeded.`);
   } finally {
     if (uploaded) {
-      try { runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',`--config=${configPath}`,'--remote']); }
+      try { runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',`--config=${configPath}`,'--remote'],{apiToken:r2Token}); }
       catch { console.error(`WARNING: удалите временный тестовый объект вручную: ${bucket}/${probeKey}`); }
     }
     await rm(directory, { recursive: true, force: true });
