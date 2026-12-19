@@ -52,3 +52,9 @@ yarn-error.log*
 /.backup-tmp/
 *.pbbackup
 *.pbbackup.json
+
+# Local-only deployment snapshots and secret exports
+*.backup
+*.pre-activation
+*-secrets.txt
+*.env
