@@ -87,12 +87,13 @@ CLOUDFLARE_API_TOKEN='ВАШ_CLOUDFLARE_API_TOKEN'
 
 Оставьте `PARIMBANK_BACKUP_PASSPHRASE`, `PARIMBANK_D1_DATABASE_NAME` и `PARIMBANK_D1_DATABASE_ID` из предыдущего раздела. Установите права файла:
 ```bash
- chmod 600 "$HOME/.config/parimbank/backup.env"
+chmod 600 "$HOME/.config/parimbank/backup.env"
 ```
 
 Загрузка выполняется через Wrangler R2 CLI и не требует R2 S3 Access Key/Secret Key, публичного bucket или дополнительной привязки R2 к основному Worker. Не добавляйте `BUCKET` binding в production Worker: резервный менеджер работает локально и обращается к R2 через Wrangler.
 
 Каждая копия получает отдельный ключ вида `parimbank/production/parimbank-production-YYYYMMDDTHHMMSSZ.pbbackup` и соседний JSON-манифест. Сначала загружается архив, затем манифест. После этого оба объекта скачиваются обратно; SHA-256 архива, байты манифеста, AES-256-GCM и gzip проверяются локально. Локальный архив сохраняется независимо от результата R2. При ошибке облачной загрузки команда завершится с ошибкой, но локальный архив останется на месте; старые локальные архивы не будут удалены этой неуспешной операцией.
+
 ## 3. Первая резервная копия
 
 ```bash
