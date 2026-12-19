@@ -14,22 +14,16 @@ const python = ['python3', 'python'].find(executable => {
   return !result.error && result.status === 0;
 });
 if (!python) throw new Error('Python 3 is required for the SQL invariant tests. Install it and make python3 or python available on PATH.');
-const isTermux = Boolean(
-  process.env.TERMUX_VERSION ||
-  process.env.ANDROID_ROOT ||
-  process.env.PREFIX?.includes('/com.termux/'),
-);
-const forceWorkerRuntime = process.env.PARIMBANK_RUN_WORKER_RUNTIME === '1';
-const skipNativeWorkerRuntime = isTermux && !forceWorkerRuntime;
 const testFiles = readdirSync(resolve(projectRoot, 'tests'))
   .filter(file => /^test-.*\.mjs$/.test(file))
   .sort();
 
 for (const file of testFiles) {
-  if (skipNativeWorkerRuntime && file === 'test-telegram-worker-runtime.mjs') {
-    console.warn(
-      'SKIP test-telegram-worker-runtime.mjs: native workerd/Miniflare is not supported reliably in Termux Android (tcmalloc aligned mmap failure). This test remains enabled in Ubuntu GitHub Actions. Set PARIMBANK_RUN_WORKER_RUNTIME=1 only on a compatible host.',
-    );
+  // The root install uses Miniflare 4, while the isolated bot package pins
+  // Miniflare 5. The actual workerd runtime test is run by bot CI after npm ci
+  // in bot/, so do not import it into the root dependency tree.
+  if (file === 'test-telegram-worker-runtime.mjs') {
+    console.warn('SKIP test-telegram-worker-runtime.mjs in root suite: the dedicated bot CI job runs it with bot/package-lock.json.');
     continue;
   }
   run(process.execPath, [resolve(projectRoot, 'tests', file)]);
