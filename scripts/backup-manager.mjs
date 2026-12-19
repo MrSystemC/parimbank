@@ -232,6 +232,39 @@ async function uploadBackupToR2({ archivePath, passphrase, name, config, tempDir
   return { bucket, archiveKey, manifestKey, bytes: verified.fileBytes, sha256: localHash };
 }
 
+
+async function checkR2Access() {
+  const bucket = process.env.PARIMBANK_R2_BUCKET;
+  if (!bucket) throw new Error('Задайте PARIMBANK_R2_BUCKET в backup.env.');
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Некорректное имя PARIMBANK_R2_BUCKET.');
+  const directory = await import('node:fs/promises').then(fs => fs.mkdtemp(path.join(tmpdir(), 'parimbank-r2-check-')));
+  const configPath = path.join(directory, 'wrangler.json');
+  const probePath = path.join(directory, 'probe.bin');
+  const downloadedPath = path.join(directory, 'downloaded.bin');
+  const probeKey = `parimbank/healthcheck/${new Date().toISOString().replace(/[-:.]/g, '')}-${randomBytes(8).toString('hex')}.bin`;
+  const probe = Buffer.concat([Buffer.from('ParIMBANK R2 health check '), randomBytes(32)]);
+  let uploaded = false;
+  try {
+    await writePrivate(configPath, JSON.stringify({ name: 'parimbank-r2-healthcheck', compatibility_date: '2026-05-15' }) + '\\n');
+    await writePrivate(probePath, probe);
+    const args = ['--remote', `--config=${configPath}`];
+    runWrangler(['r2','object','put',`${bucket}/${probeKey}`,`--file=${probePath}`,'--content-type=application/octet-stream',...args]);
+    uploaded = true;
+    runWrangler(['r2','object','get',`${bucket}/${probeKey}`,`--file=${downloadedPath}`,...args]);
+    const downloaded = await readFile(downloadedPath);
+    if (!downloaded.equals(probe)) throw new Error('R2 health check: скачанный тестовый объект не совпадает с отправленным.');
+    runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',...args]);
+    uploaded = false;
+    console.log(`PASS R2: bucket ${bucket}; upload, download, byte comparison and cleanup succeeded.`);
+  } finally {
+    if (uploaded) {
+      try { runWrangler(['r2','object','delete',`${bucket}/${probeKey}`,'--force',`--config=${configPath}`,'--remote']); }
+      catch { console.error(`WARNING: удалите временный тестовый объект вручную: ${bucket}/${probeKey}`); }
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function createBackup() {
   const passphrase = requirePassphrase(), config = await getBuildConfig(), directory = backupDir();
   let tempDir;
@@ -607,6 +640,7 @@ async function restoreCommand(filePath, targetName, confirmed) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.command === 'r2-check') return checkR2Access();
   if (options.command === 'backup') return createBackup();
   if (options.command === 'list') return listBackups();
   if (options.command === 'verify') return verifyCommand(options.positional[0]);
