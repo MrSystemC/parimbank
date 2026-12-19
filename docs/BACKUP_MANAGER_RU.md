@@ -45,8 +45,9 @@ PARIMBANK_D1_DATABASE_ID='adae3cbe-0796-4307-84cb-ffee17f69811'
 PARIMBANK_R2_BUCKET='parimbank-backups'
 PARIMBANK_R2_PREFIX='parimbank/production'
 # Wrangler использует CLOUDFLARE_API_TOKEN, если задан; иначе — сохранённую авторизацию Wrangler.
-# Токену нужны D1: Edit и Workers R2 Storage: Edit + Read.
-# CLOUDFLARE_API_TOKEN='...'
+# D1-токену нужны D1: Edit. Отдельному bucket-scoped R2-токену нужны Workers R2 Storage: Edit и Workers R2 Storage: Read для выбранного bucket.
+# CLOUDFLARE_API_TOKEN='D1_TOKEN'
+PARIMBANK_R2_API_TOKEN='R2_TOKEN'
 # Необязательно: отдельная папка, если доступна память телефона.
 # PARIMBANK_BACKUP_DIR='/sdcard/ParIMBANK-backups'
 ```
@@ -74,7 +75,7 @@ chmod 600 "$HOME/.config/parimbank/backup.env"
 - Account / Workers R2 Storage / Edit — загрузка объектов;
 - Account / Workers R2 Storage / Read — скачивание и проверка загруженных объектов.
 
-Если используемый токен имеет только D1: Edit, загрузка R2 завершится отказом в доступе. Добавьте две R2-политики в токен или создайте отдельный токен. Сохраните значение токена только в локальном приватном `~/.config/parimbank/backup.env` как `CLOUDFLARE_API_TOKEN`; не добавляйте его в Git и не присылайте в чат.
+Если D1-токен имеет только D1: Edit, это нормально: менеджер использует отдельный `PARIMBANK_R2_API_TOKEN` для операций R2. Сохраните D1-токен как `CLOUDFLARE_API_TOKEN`, а отдельный bucket-scoped R2-токен как `PARIMBANK_R2_API_TOKEN` в локальном приватном `~/.config/parimbank/backup.env`. Не добавляйте их в Git и не присылайте в чат.
 
 ### Переменные
 
@@ -82,7 +83,8 @@ chmod 600 "$HOME/.config/parimbank/backup.env"
 ```bash
 PARIMBANK_R2_BUCKET='parimbank-backups'
 PARIMBANK_R2_PREFIX='parimbank/production'
-CLOUDFLARE_API_TOKEN='ВАШ_CLOUDFLARE_API_TOKEN'
+CLOUDFLARE_API_TOKEN='ВАШ_D1_API_TOKEN'
+PARIMBANK_R2_API_TOKEN='ВАШ_R2_API_TOKEN'
 ```
 
 Оставьте `PARIMBANK_BACKUP_PASSPHRASE`, `PARIMBANK_D1_DATABASE_NAME` и `PARIMBANK_D1_DATABASE_ID` из предыдущего раздела. Установите права файла:
