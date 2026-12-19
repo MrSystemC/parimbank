@@ -19,6 +19,7 @@
     "bot:start": "node bot/runner.mjs",
     "bot:check": "node bot/test-bot.mjs",
     "backup": "node scripts/backup-manager.mjs backup",
+    "backup:r2-check": "node scripts/backup-manager.mjs r2-check",
     "backup:list": "node scripts/backup-manager.mjs list",
     "backup:verify": "node scripts/backup-manager.mjs verify",
     "backup:restore": "node scripts/backup-manager.mjs restore",
