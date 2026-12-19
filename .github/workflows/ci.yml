@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   check:
-    # Use the standard GitHub-hosted Linux pool for reliable runner allocation.
-    runs-on: ubuntu-latest
+    # Pin the widely available Ubuntu 22.04 hosted image while GitHub's latest-image
+    # allocation has been returning runner_id=0 before job startup.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -36,8 +37,8 @@ jobs:
           if-no-files-found: ignore
 
   check-telegram-miniapp:
-    # The dedicated bot lockfile pins its own Linux workerd runtime package.
-    runs-on: ubuntu-latest
+    # Keep the isolated bot runtime on the same stable hosted image.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     defaults:
       run:
