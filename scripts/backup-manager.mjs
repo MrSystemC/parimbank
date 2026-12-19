@@ -113,9 +113,10 @@ function parseArgs(argv) {
   }
   return options;
 }
-function runWrangler(args, { json = false } = {}) {
+function runWrangler(args, { json = false, apiToken = null } = {}) {
   const full = ['wrangler', ...args];
-  const result = spawnSync('npx', full, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: process.env });
+  const env = apiToken ? { ...process.env, CLOUDFLARE_API_TOKEN: apiToken } : process.env;
+  const result = spawnSync('npx', full, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (result.error) throw result.error;
@@ -199,6 +200,83 @@ export async function pruneBackups(directory, days = RETENTION_DAYS, now = Date.
   }
   return removed;
 }
+export function buildR2ObjectKeys(bucket, prefix, fileName) {
+  if (typeof bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) {
+    throw new Error('PARIMBANK_R2_BUCKET должен содержать корректное имя R2 bucket.');
+  }
+  if (typeof fileName !== 'string' || !/^parimbank-production-\d{8}T\d{6}Z\.pbbackup$/.test(fileName)) {
+    throw new Error('Недопустимое имя резервного архива для R2.');
+  }
+  const cleanPrefix = String(prefix || 'parimbank/production').replace(/^\/+|\/+$/g, '');
+  const segments = cleanPrefix ? cleanPrefix.split('/') : [];
+  if (segments.some(segment => !/^[a-zA-Z0-9._-]{1,100}$/.test(segment) || segment === '.' || segment === '..')) {
+    throw new Error('PARIMBANK_R2_PREFIX содержит недопустимый сегмент пути.');
+  }
+  const base = [...segments, fileName].join('/');
+  return { archiveKey: base, manifestKey: base + '.json' };
+}
+
+async function uploadBackupToR2({ archivePath, passphrase, name, config, tempDir }) {
+  const bucket = process.env.PARIMBANK_R2_BUCKET;
+  if (!bucket) return null;
+  const r2Token = process.env.PARIMBANK_R2_API_TOKEN;
+  if (!r2Token) throw new Error('Для R2 задайте PARIMBANK_R2_API_TOKEN в локальном backup.env. Токен D1 остаётся отдельным.');
+  const { archiveKey, manifestKey } = buildR2ObjectKeys(bucket, process.env.PARIMBANK_R2_PREFIX, name);
+  const remoteArchive = path.join(tempDir, 'r2-verified.pbbackup');
+  const remoteManifest = remoteArchive + '.json';
+  const args = ['--remote', `--config=${config.configPath}`];
+
+  runWrangler(['r2', 'object', 'put', `${bucket}/${archiveKey}`, `--file=${archivePath}`, '--content-type=application/octet-stream', ...args], { apiToken: r2Token });
+  runWrangler(['r2', 'object', 'put', `${bucket}/${manifestKey}`, `--file=${archivePath}.json`, '--content-type=application/json', ...args], { apiToken: r2Token });
+  runWrangler(['r2', 'object', 'get', `${bucket}/${archiveKey}`, `--file=${remoteArchive}`, ...args], { apiToken: r2Token });
+  runWrangler(['r2', 'object', 'get', `${bucket}/${manifestKey}`, `--file=${remoteManifest}`, ...args], { apiToken: r2Token });
+
+  const localHash = sha256(await readFile(archivePath));
+  const remoteHash = sha256(await readFile(remoteArchive));
+  if (!safeEqualHex(localHash, remoteHash)) throw new Error('R2: SHA-256 загруженного архива не совпадает с локальной копией.');
+  const remoteManifestData = JSON.parse(await readFile(remoteManifest, 'utf8'));
+  const localManifestData = JSON.parse(await readFile(archivePath + '.json', 'utf8'));
+  if (JSON.stringify(remoteManifestData) !== JSON.stringify(localManifestData)) throw new Error('R2: загруженный манифест не совпадает с локальным.');
+  const verified = await verifyBackupFile(remoteArchive, passphrase);
+  if (!safeEqualHex(verified.manifest.sha256, localHash)) throw new Error('R2: криптографическая проверка удалённой копии не пройдена.');
+  return { bucket, archiveKey, manifestKey, bytes: verified.fileBytes, sha256: localHash };
+}
+
+async function checkR2Access() {
+  const bucket = process.env.PARIMBANK_R2_BUCKET;
+  const r2Token = process.env.PARIMBANK_R2_API_TOKEN;
+  if (!bucket) throw new Error('Задайте PARIMBANK_R2_BUCKET в backup.env.');
+  if (!r2Token) throw new Error('Задайте PARIMBANK_R2_API_TOKEN в backup.env; не используйте для R2 токен D1.');
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error('Некорректное имя PARIMBANK_R2_BUCKET.');
+
+  const directory = await import('node:fs/promises').then(fs => fs.mkdtemp(path.join(tmpdir(), 'parimbank-r2-check-')));
+  const configPath = path.join(directory, 'wrangler.json');
+  const probePath = path.join(directory, 'probe.bin');
+  const downloadedPath = path.join(directory, 'downloaded.bin');
+  const probeKey = `parimbank/healthcheck/${new Date().toISOString().replace(/[-:.]/g, '')}-${randomBytes(8).toString('hex')}.bin`;
+  const probe = Buffer.concat([Buffer.from('ParIMBANK R2 health check '), randomBytes(32)]);
+  let uploaded = false;
+  try {
+    await writePrivate(configPath, JSON.stringify({ name: 'parimbank-r2-healthcheck', compatibility_date: '2026-05-15' }) + '\n');
+    await writePrivate(probePath, probe);
+    const args = ['--remote', `--config=${configPath}`];
+    runWrangler(['r2', 'object', 'put', `${bucket}/${probeKey}`, `--file=${probePath}`, '--content-type=application/octet-stream', ...args], { apiToken: r2Token });
+    uploaded = true;
+    runWrangler(['r2', 'object', 'get', `${bucket}/${probeKey}`, `--file=${downloadedPath}`, ...args], { apiToken: r2Token });
+    const downloaded = await readFile(downloadedPath);
+    if (!downloaded.equals(probe)) throw new Error('R2 health check: скачанный тестовый объект не совпадает с отправленным.');
+    runWrangler(['r2', 'object', 'delete', `${bucket}/${probeKey}`, '--force', ...args], { apiToken: r2Token });
+    uploaded = false;
+    console.log(`PASS R2: bucket ${bucket}; upload, download, byte comparison and cleanup succeeded.`);
+  } finally {
+    if (uploaded) {
+      try { runWrangler(['r2', 'object', 'delete', `${bucket}/${probeKey}`, '--force', `--config=${configPath}`, '--remote'], { apiToken: r2Token }); }
+      catch { console.error(`WARNING: удалите временный тестовый объект вручную: ${bucket}/${probeKey}`); }
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function createBackup() {
   const passphrase = requirePassphrase(), config = await getBuildConfig(), directory = backupDir();
   let tempDir;
@@ -221,11 +299,16 @@ async function createBackup() {
     await rename(tempPath, finalPath);
     await writePrivate(finalPath + '.json', JSON.stringify(manifest, null, 2) + '\n');
     await verifyBackupFile(finalPath, passphrase);
+    const r2Result = await uploadBackupToR2({ archivePath: finalPath, passphrase, name, config, tempDir });
     const removed = await pruneBackups(directory);
     console.log(`\nРезервная копия создана и проверена: ${finalPath}`);
     console.log(`D1: ${config.databaseName} · ${config.databaseId}`);
     console.log(`Размер архива: ${file.length} байт · SHA-256: ${manifest.sha256}`);
-    console.log(`Ротация: 30 дней · удалено старых архивов: ${removed.length}`);
+    if (r2Result) {
+      console.log(`R2: PASS · ${r2Result.bucket}/${r2Result.archiveKey}`);
+      console.log(`R2 SHA-256: ${r2Result.sha256} · удалённая копия скачана и расшифрована для проверки`);
+    } else console.log('R2: не настроен; сохранена локальная зашифрованная копия.');
+    console.log(`Ротация: 30 дней · удалено старых локальных архивов: ${removed.length}`);
   } finally {
     if (tempDir) await rm(tempDir, { recursive: true, force: true });
     await config.cleanup();
@@ -569,6 +652,7 @@ async function restoreCommand(filePath, targetName, confirmed) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.command === 'r2-check') return checkR2Access();
   if (options.command === 'backup') return createBackup();
   if (options.command === 'list') return listBackups();
   if (options.command === 'verify') return verifyCommand(options.positional[0]);
