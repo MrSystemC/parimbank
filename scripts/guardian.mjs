@@ -67,36 +67,61 @@ async function latestBackup(directory) {
   if (!info.isFile()) return null;
   return { file, name: files.at(-1), size: info.size, mtimeMs: info.mtimeMs };
 }
-async function checkBackup(env, checks, now) {
+async function checkBackup(env, checks, now, previous) {
   const directory = path.resolve(env.PARIMBANK_BACKUP_DIR || path.join(homedir(), 'ParIMBANK-backups'));
   const latest = await latestBackup(directory);
   if (!latest) {
     check(checks, 'backup_missing', false, 'Локальная Production D1-копия не найдена.');
-    return;
+    return { backupVerification: null, usbVerification: null };
   }
   try {
     const passphrase = env.PARIMBANK_BACKUP_PASSPHRASE;
     if (!passphrase) throw new Error('Не задан пароль резервной копии.');
-    const verified = await verifyBackupFile(latest.file, passphrase);
-    const createdAt = Date.parse(verified.header.createdAt);
-    if (!Number.isFinite(createdAt)) throw new Error('В архиве некорректная дата создания.');
+    const manifestPath = latest.file + '.json';
+    const manifestInfo = await stat(manifestPath);
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    if (manifest.format !== 'parimbank-d1-backup-manifest-v1' || typeof manifest.sha256 !== 'string') {
+      throw new Error('Манифест резервной копии имеет неверный формат.');
+    }
+    const createdAt = Date.parse(manifest.createdAt);
+    if (!Number.isFinite(createdAt)) throw new Error('В манифесте некорректная дата создания.');
     const ageHours = Math.max(0, (now - createdAt) / 3_600_000);
     const maxAge = Number(env.GUARDIAN_MAX_BACKUP_AGE_HOURS) || DEFAULT_MAX_BACKUP_AGE_HOURS;
-    check(checks, 'backup_integrity', true, 'Последняя копия прошла AES-256-GCM, SHA-256 и расшифровку.');
+    const cache = previous.backupVerification;
+    const cacheValid = cache?.name === latest.name &&
+      cache.size === latest.size && cache.mtimeMs === latest.mtimeMs &&
+      cache.manifestMtimeMs === manifestInfo.mtimeMs &&
+      Number.isFinite(cache.verifiedAt) && now - cache.verifiedAt < 6 * 60 * 60_000;
+    let backupVerification = cacheValid ? cache : null;
+    if (!cacheValid) {
+      await verifyBackupFile(latest.file, passphrase);
+      backupVerification = {
+        name: latest.name,
+        size: latest.size,
+        mtimeMs: latest.mtimeMs,
+        manifestMtimeMs: manifestInfo.mtimeMs,
+        verifiedAt: now,
+      };
+    }
+    check(checks, 'backup_integrity', true,
+      cacheValid ? 'Последняя копия уже проходила полную криптографическую проверку; файл не менялся.' :
+        'Последняя копия прошла AES-256-GCM, SHA-256 и расшифровку.');
     check(checks, 'backup_freshness', ageHours <= maxAge,
       ageHours <= maxAge
         ? 'Последняя копия создана ' + ageHours.toFixed(1) + ' ч назад.'
         : 'Последняя копия устарела: ' + ageHours.toFixed(1) + ' ч; предел ' + maxAge + ' ч.');
-    await checkUsb(env, checks, latest, passphrase);
+    const usbVerification = await checkUsb(env, checks, latest, passphrase, manifest.sha256, now, previous.usbVerification);
+    return { backupVerification, usbVerification };
   } catch (error) {
     check(checks, 'backup_integrity', false, error instanceof Error ? error.message : 'Не удалось проверить архив.');
+    return { backupVerification: null, usbVerification: null };
   }
 }
-async function checkUsb(env, checks, latest, passphrase) {
+async function checkUsb(env, checks, latest, passphrase, sourceSha, now, previousCache) {
   const directory = env.PARIMBANK_USB_BACKUP_DIR?.trim();
   if (!directory) {
     check(checks, 'usb_backup', true, 'USB-копия не настроена; локальная копия проверяется отдельно.', 'info');
-    return;
+    return null;
   }
   const marker = path.join(directory, '.parimbank-usb-backup');
   try {
@@ -105,11 +130,30 @@ async function checkUsb(env, checks, latest, passphrase) {
     const target = path.join(directory, latest.name);
     const targetInfo = await stat(target);
     if (!targetInfo.isFile()) throw new Error('На USB нет последнего архива.');
-    const verified = await verifyBackupFile(target, passphrase);
-    if (verified.manifest.sha256 !== (await verifyBackupFile(latest.file, passphrase)).manifest.sha256) {
-      throw new Error('SHA-256 USB-копии не совпадает с локальным архивом.');
+    const targetManifestPath = target + '.json';
+    const targetManifestInfo = await stat(targetManifestPath);
+    const targetManifest = JSON.parse(await readFile(targetManifestPath, 'utf8'));
+    if (targetManifest.sha256 !== sourceSha) throw new Error('SHA-256 USB-манифеста не совпадает с локальным архивом.');
+    const cacheValid = previousCache?.name === latest.name &&
+      previousCache.size === targetInfo.size && previousCache.mtimeMs === targetInfo.mtimeMs &&
+      previousCache.manifestMtimeMs === targetManifestInfo.mtimeMs &&
+      Number.isFinite(previousCache.verifiedAt) && now - previousCache.verifiedAt < 6 * 60 * 60_000;
+    let usbVerification = cacheValid ? previousCache : null;
+    if (!cacheValid) {
+      const verified = await verifyBackupFile(target, passphrase);
+      if (verified.manifest.sha256 !== sourceSha) throw new Error('SHA-256 USB-копии не совпадает с локальным архивом.');
+      usbVerification = {
+        name: latest.name,
+        size: targetInfo.size,
+        mtimeMs: targetInfo.mtimeMs,
+        manifestMtimeMs: targetManifestInfo.mtimeMs,
+        verifiedAt: now,
+      };
     }
-    check(checks, 'usb_backup', true, 'Последний архив на USB прошёл проверку и совпадает с локальным.');
+    check(checks, 'usb_backup', true,
+      cacheValid ? 'USB-копия ранее прошла полную проверку; файл не менялся.' :
+        'Последний архив на USB прошёл проверку и совпадает с локальным.');
+    return usbVerification;
   } catch (error) {
     const required = env.GUARDIAN_REQUIRE_USB === 'true';
     const unavailable = error?.code === 'ENOENT';
@@ -119,6 +163,7 @@ async function checkUsb(env, checks, latest, passphrase) {
         ? 'USB не подключён; локальная резервная копия остаётся основной.'
         : (error instanceof Error ? error.message : 'USB-копия недоступна.'),
       optionalMissing ? 'info' : required ? 'critical' : 'warning');
+    return null;
   }
 }
 function checkCron(checks, env) {
@@ -136,7 +181,7 @@ function checkCron(checks, env) {
     check(checks, 'cron', false, 'Не удалось прочитать crontab. Убедитесь, что cron установлен и запущен.');
   }
 }
-async function runChecks({ env, fetchImpl, now }) {
+async function runChecks({ env, fetchImpl, now, previous }) {
   const checks = [];
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
   const username = env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '').toLowerCase();
@@ -203,9 +248,9 @@ async function runChecks({ env, fetchImpl, now }) {
     }
   }
 
-  await checkBackup(env, checks, now);
+  const backupCache = await checkBackup(env, checks, now, previous);
   checkCron(checks, env);
-  return { checks, chatId, token };
+  return { checks, chatId, token, ...backupCache };
 }
 function issueKey(checks) {
   return checks.filter(item => !item.ok && item.severity !== 'info').map(item => item.id).sort().join('|');
@@ -227,11 +272,11 @@ export async function runGuardian({
   testAlert = false,
   logger = console,
 } = {}) {
-  const checks = await runChecks({ env, fetchImpl, now });
-  const failures = checks.filter(item => !item.ok && item.severity !== 'info');
-  const key = issueKey(checks);
   const stateFile = env.GUARDIAN_STATE_FILE || path.join(homedir(), '.config/parimbank/guardian-state.json');
   const previous = await readState(stateFile);
+  const { checks, backupVerification, usbVerification } = await runChecks({ env, fetchImpl, now, previous });
+  const failures = checks.filter(item => !item.ok && item.severity !== 'info');
+  const key = issueKey(checks);
   const previousAlertedKey = previous.lastAlertedIssueKey || '';
   const recovered = Boolean(previousAlertedKey) && !key;
   const shouldNotify = testAlert || (Boolean(key) && key !== previousAlertedKey) || recovered;
@@ -264,6 +309,8 @@ export async function runGuardian({
     lastAlertedIssueKey,
     checkedAt: new Date(now).toISOString(),
     lastNotifiedAt: notified ? new Date(now).toISOString() : previous.lastNotifiedAt || null,
+    backupVerification,
+    usbVerification,
   });
   for (const item of checks) {
     const prefix = item.ok ? 'PASS' : item.severity === 'warning' ? 'WARN' : item.severity === 'info' ? 'INFO' : 'FAIL';
