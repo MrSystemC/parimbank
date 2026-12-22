@@ -2,10 +2,9 @@
 set -euo pipefail
 umask 077
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-BACKUP_CONFIG="\${HOME}/.config/parimbank/backup.env"
-TELEGRAM_CONFIG="\${HOME}/.config/parimbank/telegram-webhook.env"
-BACKUP_DIR="\${PARIMBANK_BACKUP_DIR:-\${HOME}/ParIMBANK-backups}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BACKUP_CONFIG="${HOME}/.config/parimbank/backup.env"
+TELEGRAM_CONFIG="${HOME}/.config/parimbank/telegram-webhook.env"
 
 for file in "$BACKUP_CONFIG" "$TELEGRAM_CONFIG"; do
   if [[ ! -f "$file" ]]; then
