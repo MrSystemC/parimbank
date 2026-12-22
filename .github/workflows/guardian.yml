@@ -1,0 +1,38 @@
+name: Guardian checks
+
+on:
+  push:
+    paths:
+      - "scripts/guardian.mjs"
+      - "scripts/backup-manager.mjs"
+      - "scripts/install-guardian-cron.sh"
+      - "tests/test-guardian.mjs"
+      - ".github/workflows/guardian.yml"
+  pull_request:
+    paths:
+      - "scripts/guardian.mjs"
+      - "scripts/backup-manager.mjs"
+      - "scripts/install-guardian-cron.sh"
+      - "tests/test-guardian.mjs"
+      - ".github/workflows/guardian.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  guardian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check JavaScript syntax
+        run: |
+          node --check scripts/guardian.mjs
+          node --check tests/test-guardian.mjs
+      - name: Check installer shell syntax
+        run: bash -n scripts/install-guardian-cron.sh
+      - name: Run isolated Guardian regression tests
+        run: node tests/test-guardian.mjs
