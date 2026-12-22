@@ -7,6 +7,13 @@
     "nodejs_compat"
   ],
   "workers_dev": true,
+  "keep_vars": true,
+  "services": [
+    {
+      "binding": "PARIMBANK_SITE",
+      "service": "parimbank"
+    }
+  ],
   "vars": {
     "TELEGRAM_BOT_USERNAME": "parimbank_bot",
     "SITE_URL": "https://parimbank.mr-systemc.workers.dev"

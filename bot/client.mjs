@@ -50,7 +50,7 @@ async function boundedJson(response, limit = 2 * 1024 * 1024) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export function createClients(config, fetchImpl = fetch) {
+export function createClients(config, fetchImpl = fetch, siteFetch = fetchImpl) {
   const requestSignal = (signal, timeout) => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
   return {
     async telegram(method, payload = {}, signal) {
@@ -74,7 +74,7 @@ export function createClients(config, fetchImpl = fetch) {
       try {
         const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${config.bridgeSecret}` };
         if (config.serviceToken) headers['OAI-Sites-Authorization'] = `Bearer ${config.serviceToken}`;
-        response = await fetchImpl(`${config.siteOrigin}/api/telegram/bridge`, { method: 'POST', redirect: 'manual', headers, body: JSON.stringify({ ...payload, telegramId, kind, chatType: 'private' }), signal: requestSignal(signal, 25000) });
+        response = await siteFetch(`${config.siteOrigin}/api/telegram/bridge`, { method: 'POST', redirect: 'manual', headers, body: JSON.stringify({ ...payload, telegramId, kind, chatType: 'private' }), signal: requestSignal(signal, 25000) });
         if (response.status >= 300 && response.status < 400) { void response.body?.cancel().catch(() => {}); throw new ServiceError('site', 502); }
         json = await boundedJson(response);
       } catch (error) {
