@@ -17,7 +17,7 @@ const check = (checks, id, ok, detail, severity = 'critical') => checks.push({ i
 
 function safeUrl(value, pathName) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Некорректный HTTPS URL.');
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/webhook' || url.search || url.hash) throw new Error('Ожидается точный HTTPS URL Telegram webhook без параметров.');
   url.pathname = pathName;
   return url;
 }
