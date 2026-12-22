@@ -9,8 +9,9 @@ permissions:
 
 jobs:
   check:
-    # Use the public GitHub-hosted ARM64 VM pool as an alternate runner class.
-    runs-on: ubuntu-24.04-arm
+    # Pin the widely available Ubuntu 22.04 hosted image while GitHub's latest-image
+    # allocation has been returning runner_id=0 before job startup.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -36,8 +37,8 @@ jobs:
           if-no-files-found: ignore
 
   check-telegram-miniapp:
-    # The lockfile contains Cloudflare's Linux ARM64 workerd runtime package.
-    runs-on: ubuntu-24.04-arm
+    # Keep the isolated bot runtime on the same stable hosted image.
+    runs-on: ubuntu-22.04
     timeout-minutes: 20
     defaults:
       run:
