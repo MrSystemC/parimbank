@@ -13,6 +13,13 @@ for file in "$BACKUP_CONFIG" "$TELEGRAM_CONFIG"; do
     exit 1
   fi
 done
+
+set -a
+# shellcheck disable=SC1090
+source "$BACKUP_CONFIG"
+set +a
+BACKUP_DIR="${PARIMBANK_BACKUP_DIR:-${HOME}/ParIMBANK-backups}"
+
 if ! command -v node >/dev/null 2>&1; then
   echo "Node.js не найден." >&2
   exit 1
