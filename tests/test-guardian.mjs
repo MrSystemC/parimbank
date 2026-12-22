@@ -55,7 +55,8 @@ const fetchImpl = async (input, init = {}) => {
   if (url.pathname === '/api/telegram/bridge') return Response.json({ linked });
   throw new Error('Unexpected outbound request');
 };
-const logger = { log() {}, warn() {}, error() {} };
+const logOutput = [];
+const logger = { log(...values) { logOutput.push(values.join(' ')); }, warn(...values) { logOutput.push(values.join(' ')); }, error(...values) { logOutput.push(values.join(' ')); } };
 
 try {
   let result = await runGuardian({ env, fetchImpl, now, logger });
@@ -87,8 +88,8 @@ try {
   result = await runGuardian({ env, fetchImpl, now: now + 4000, testAlert: true, logger });
   assert.equal(result.notified, true);
   assert.equal(sentMessages, 3);
-  assert(calls.every(call => !call.url.includes(env.TELEGRAM_BOT_TOKEN)));
-  assert(!JSON.stringify(calls).includes(env.TELEGRAM_BRIDGE_SECRET));
+  assert(!logOutput.join(' ').includes(env.TELEGRAM_BOT_TOKEN));
+  assert(!logOutput.join(' ').includes(env.TELEGRAM_BRIDGE_SECRET));
   console.log('PASS Guardian sends transition/recovery alerts once, supports a test alert and does not leak secrets');
 } finally {
   await rm(temp, { recursive: true, force: true });
