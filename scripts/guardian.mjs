@@ -6,7 +6,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyBackupFile } from './backup-manager.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_SITE_URL = 'https://parimbank.mr-systemc.workers.dev';
 const DEFAULT_MAX_BACKUP_AGE_HOURS = 30;
 const DEFAULT_MAX_WEBHOOK_ERROR_AGE_SECONDS = 900;
@@ -80,7 +79,7 @@ async function checkBackup(env, checks, now, previous) {
     const manifestPath = latest.file + '.json';
     const manifestInfo = await stat(manifestPath);
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-    if (manifest.format !== 'parimbank-d1-backup-manifest-v1' || typeof manifest.sha256 !== 'string') {
+    if (manifest.format !== 'parimbank-d1-backup-manifest-v1' || typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(manifest.sha256)) {
       throw new Error('Манифест резервной копии имеет неверный формат.');
     }
     const createdAt = Date.parse(manifest.createdAt);
@@ -120,7 +119,10 @@ async function checkBackup(env, checks, now, previous) {
 async function checkUsb(env, checks, latest, passphrase, sourceSha, now, previousCache) {
   const directory = env.PARIMBANK_USB_BACKUP_DIR?.trim();
   if (!directory) {
-    check(checks, 'usb_backup', true, 'USB-копия не настроена; локальная копия проверяется отдельно.', 'info');
+    const required = env.GUARDIAN_REQUIRE_USB === 'true';
+    check(checks, 'usb_backup', !required,
+      required ? 'USB обязателен, но PARIMBANK_USB_BACKUP_DIR не настроен.' : 'USB-копия не настроена; локальная копия проверяется отдельно.',
+      required ? 'critical' : 'info');
     return null;
   }
   const marker = path.join(directory, '.parimbank-usb-backup');
@@ -230,8 +232,11 @@ async function runChecks({ env, fetchImpl, now, previous }) {
 
   const siteUrl = env.PARIMBANK_SITE_URL?.trim() || env.SITE_URL?.trim() || DEFAULT_SITE_URL;
   const siteOrigin = new URL(siteUrl);
+  if (siteOrigin.protocol !== 'https:' || siteOrigin.username || siteOrigin.password || siteOrigin.pathname !== '/' || siteOrigin.search || siteOrigin.hash) {
+    check(checks, 'site_url', false, 'Основной сайт должен быть HTTPS-origin без пути и параметров.');
+  }
   const bridgeUrl = new URL('/api/telegram/bridge', siteOrigin);
-  if (!chatId || !/^-?\d{1,20}$/.test(chatId)) {
+  if (!chatId || !/^[1-9]\d{0,15}$/.test(chatId)) {
     check(checks, 'telegram_link_config', false, 'Не задан GUARDIAN_TELEGRAM_CHAT_ID (числовой ID личного чата и связанного аккаунта).');
   } else {
     try {
