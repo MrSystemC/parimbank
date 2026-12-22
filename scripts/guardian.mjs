@@ -189,7 +189,6 @@ async function runChecks({ env, fetchImpl, now, previous }) {
   const username = env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '').toLowerCase();
   const webhookUrl = env.TELEGRAM_WEBHOOK_URL?.trim();
   const chatId = env.GUARDIAN_TELEGRAM_CHAT_ID?.trim();
-  let bridgeSecret = null;
 
   if (!token || !/^\d{5,20}:[A-Za-z0-9_-]{20,200}$/.test(token)) {
     check(checks, 'telegram_token', false, 'Не задан корректный TELEGRAM_BOT_TOKEN.');
@@ -231,16 +230,21 @@ async function runChecks({ env, fetchImpl, now, previous }) {
   }
 
   const siteUrl = env.PARIMBANK_SITE_URL?.trim() || env.SITE_URL?.trim() || DEFAULT_SITE_URL;
-  const siteOrigin = new URL(siteUrl);
-  if (siteOrigin.protocol !== 'https:' || siteOrigin.username || siteOrigin.password || siteOrigin.pathname !== '/' || siteOrigin.search || siteOrigin.hash) {
-    check(checks, 'site_url', false, 'Основной сайт должен быть HTTPS-origin без пути и параметров.');
+  let bridgeUrl = null;
+  try {
+    const siteOrigin = new URL(siteUrl);
+    if (siteOrigin.protocol !== 'https:' || siteOrigin.username || siteOrigin.password || siteOrigin.pathname !== '/' || siteOrigin.search || siteOrigin.hash) {
+      throw new Error('Основной сайт должен быть HTTPS-origin без пути и параметров.');
+    }
+    bridgeUrl = new URL('/api/telegram/bridge', siteOrigin);
+  } catch {
+    check(checks, 'site_url', false, 'Основной сайт должен быть корректным HTTPS-origin без пути и параметров.');
   }
-  const bridgeUrl = new URL('/api/telegram/bridge', siteOrigin);
   if (!chatId || !/^[1-9]\d{0,15}$/.test(chatId)) {
     check(checks, 'telegram_link_config', false, 'Не задан GUARDIAN_TELEGRAM_CHAT_ID (числовой ID личного чата и связанного аккаунта).');
-  } else {
+  } else if (bridgeUrl) {
     try {
-      bridgeSecret = await readBridgeSecret(env);
+      const bridgeSecret = await readBridgeSecret(env);
       const response = await requestJson(fetchImpl, bridgeUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + bridgeSecret },
@@ -251,6 +255,8 @@ async function runChecks({ env, fetchImpl, now, previous }) {
     } catch {
       check(checks, 'telegram_site_link', false, 'Не удалось проверить привязку Telegram к основному сайту.');
     }
+  } else {
+    check(checks, 'telegram_site_link', false, 'Невозможно проверить привязку: адрес основного сайта некорректен.');
   }
 
   const backupCache = await checkBackup(env, checks, now, previous);
