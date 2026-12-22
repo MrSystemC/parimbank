@@ -112,11 +112,13 @@ async function checkUsb(env, checks, latest, passphrase) {
     check(checks, 'usb_backup', true, 'Последний архив на USB прошёл проверку и совпадает с локальным.');
   } catch (error) {
     const required = env.GUARDIAN_REQUIRE_USB === 'true';
-    check(checks, 'usb_backup', !required,
-      required
-        ? (error instanceof Error ? error.message : 'USB-копия недоступна.')
-        : 'USB не подключён или копия недоступна; локальная резервная копия остаётся основной.',
-      required ? 'critical' : 'info');
+    const unavailable = error?.code === 'ENOENT';
+    const optionalMissing = !required && unavailable;
+    check(checks, 'usb_backup', optionalMissing,
+      optionalMissing
+        ? 'USB не подключён; локальная резервная копия остаётся основной.'
+        : (error instanceof Error ? error.message : 'USB-копия недоступна.'),
+      optionalMissing ? 'info' : required ? 'critical' : 'warning');
   }
 }
 function checkCron(checks, env) {
@@ -211,7 +213,7 @@ function issueKey(checks) {
 function alertText(checks, recovered = false, test = false) {
   if (test) return '🟢 ParIMBANK Guardian: тест уведомлений успешно доставлен.';
   if (recovered) return '🟢 ParIMBANK Guardian: все контролируемые компоненты восстановлены.';
-  const failures = checks.filter(item => !item.ok && item.severity !== 'info');
+  const failures = checks.filter(item => !item.ok && item.severity === 'critical');
   const warnings = checks.filter(item => !item.ok && item.severity === 'warning');
   const lines = ['🟠 ParIMBANK Guardian: обнаружены проблемы.'];
   for (const item of failures) lines.push('• ' + item.detail);
@@ -230,9 +232,9 @@ export async function runGuardian({
   const key = issueKey(checks);
   const stateFile = env.GUARDIAN_STATE_FILE || path.join(homedir(), '.config/parimbank/guardian-state.json');
   const previous = await readState(stateFile);
-  const recovered = Boolean(previous.issueKey) && !key;
-  const changed = key !== (previous.issueKey || '');
-  const shouldNotify = testAlert || (Boolean(key) && changed) || recovered;
+  const previousAlertedKey = previous.lastAlertedIssueKey || '';
+  const recovered = Boolean(previousAlertedKey) && !key;
+  const shouldNotify = testAlert || (Boolean(key) && key !== previousAlertedKey) || recovered;
   let notified = false;
   if (shouldNotify) {
     const chatId = env.GUARDIAN_TELEGRAM_CHAT_ID?.trim();
@@ -252,7 +254,17 @@ export async function runGuardian({
       }
     }
   }
-  await writeState(stateFile, { issueKey: key, checkedAt: new Date(now).toISOString(), lastNotifiedAt: notified ? new Date(now).toISOString() : previous.lastNotifiedAt || null });
+  const lastAlertedIssueKey = testAlert
+    ? previousAlertedKey
+    : notified
+      ? key
+      : previousAlertedKey;
+  await writeState(stateFile, {
+    issueKey: key,
+    lastAlertedIssueKey,
+    checkedAt: new Date(now).toISOString(),
+    lastNotifiedAt: notified ? new Date(now).toISOString() : previous.lastNotifiedAt || null,
+  });
   for (const item of checks) {
     const prefix = item.ok ? 'PASS' : item.severity === 'warning' ? 'WARN' : item.severity === 'info' ? 'INFO' : 'FAIL';
     logger.log(prefix + ' ' + item.id + ': ' + item.detail);
