@@ -112,7 +112,11 @@ async function checkUsb(env, checks, latest, passphrase) {
     check(checks, 'usb_backup', true, 'Последний архив на USB прошёл проверку и совпадает с локальным.');
   } catch (error) {
     const required = env.GUARDIAN_REQUIRE_USB === 'true';
-    check(checks, 'usb_backup', !required, error instanceof Error ? error.message : 'USB-копия недоступна.', required ? 'critical' : 'warning');
+    check(checks, 'usb_backup', !required,
+      required
+        ? (error instanceof Error ? error.message : 'USB-копия недоступна.')
+        : 'USB не подключён или копия недоступна; локальная резервная копия остаётся основной.',
+      required ? 'critical' : 'info');
   }
 }
 function checkCron(checks, env) {
