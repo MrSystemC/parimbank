@@ -37,7 +37,7 @@ printf -v NODE_Q '%q' "$NODE_BIN"
 printf -v BACKUP_CONFIG_Q '%q' "$BACKUP_CONFIG"
 printf -v TELEGRAM_CONFIG_Q '%q' "$TELEGRAM_CONFIG"
 
-guardian="*/5 * * * * cd $ROOT_Q && $NODE_Q --env-file=$BACKUP_CONFIG_Q --env-file=$TELEGRAM_CONFIG_Q $ROOT_Q/scripts/guardian.mjs >> $BACKUP_DIR_Q/guardian.log 2>&1 # PARIMBANK_GUARDIAN"
+guardian="*/5 * * * * cd $ROOT_Q && NODE_OPTIONS=--dns-result-order=ipv4first $NODE_Q --env-file=$BACKUP_CONFIG_Q --env-file=$TELEGRAM_CONFIG_Q $ROOT_Q/scripts/guardian.mjs >> $BACKUP_DIR_Q/guardian.log 2>&1 # PARIMBANK_GUARDIAN"
 
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
