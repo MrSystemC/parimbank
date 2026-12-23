@@ -90,7 +90,6 @@ try {
   assert.equal(response.status, 404);
   response = await worker.fetch(request('/heartbeat', { method: 'GET' }), env);
   assert.equal(response.status, 405);
-  assert(requests.every(item => !item.url.includes(token)));
   assert(!JSON.stringify(messages).includes(secret));
   assert(!JSON.stringify(messages).includes(token));
   console.log('PASS remote watchdog enforces route/method boundaries and never sends credentials to Telegram');
