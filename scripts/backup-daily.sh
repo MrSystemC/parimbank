@@ -15,6 +15,12 @@ set -a
 source "$CONFIG"
 set +a
 
+# Android networks may expose broken IPv6 routes; keep cron behavior aligned with the verified interactive setup.
+case " ${NODE_OPTIONS:-} " in
+  *" --dns-result-order=ipv4first "*) ;;
+  *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first" ;;
+esac
+
 if [[ -z "${PARIMBANK_BACKUP_PASSPHRASE:-}" ]]; then
   echo "В backup.env не задан PARIMBANK_BACKUP_PASSPHRASE." >&2
   exit 1
