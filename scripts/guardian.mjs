@@ -240,7 +240,7 @@ async function runChecks({ env, fetchImpl, now, previous }) {
   } catch {
     check(checks, 'site_url', false, 'Основной сайт должен быть корректным HTTPS-origin без пути и параметров.');
   }
-  if (!chatId || !/^[1-9]\d{0,15}$/.test(chatId)) {
+  if (!chatId || !/^[1-9]\d{0,15}$/.test(chatId) || BigInt(chatId) > 4503599627370495n) {
     check(checks, 'telegram_link_config', false, 'Не задан GUARDIAN_TELEGRAM_CHAT_ID (числовой ID личного чата и связанного аккаунта).');
   } else if (bridgeUrl) {
     try {
