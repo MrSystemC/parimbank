@@ -1,0 +1,162 @@
+const HEARTBEAT_KEY = 'guardian_remote_heartbeat';
+const ALERT_KEY = 'guardian_remote_alert_state';
+const OFFLINE_AFTER_MS = 15 * 60_000;
+const MAX_BODY_BYTES = 2048;
+const encoder = new TextEncoder();
+
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status,
+  headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  },
+});
+function secretValid(value) {
+  return typeof value === 'string' && value.length >= 32 && value.length <= 256 && !/[\r\n]/.test(value);
+}
+function equalSecret(provided, expected) {
+  if (!secretValid(provided) || !secretValid(expected)) return false;
+  const a = encoder.encode(provided), b = encoder.encode(expected);
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let index = 0; index < a.length; index++) difference |= a[index] ^ b[index];
+  return difference === 0;
+}
+async function readBody(request) {
+  if (request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') return null;
+  const declared = request.headers.get('Content-Length');
+  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_BODY_BYTES) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > MAX_BODY_BYTES) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch { return null; }
+}
+async function getValue(db, key) {
+  const row = await db.prepare('SELECT value FROM app_meta WHERE key=?').bind(key).first();
+  if (!row || typeof row.value !== 'string') return null;
+  try { return JSON.parse(row.value); } catch { return null; }
+}
+async function putValue(db, key, value) {
+  await db.prepare('INSERT INTO app_meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .bind(key, JSON.stringify(value)).run();
+}
+async function sendTelegram(env, text) {
+  if (!/^\d{5,20}:[A-Za-z0-9_-]{20,200}$/.test(env.TELEGRAM_BOT_TOKEN || '') ||
+      !/^[1-9]\d{0,15}$/.test(env.GUARDIAN_TELEGRAM_CHAT_ID || '')) return false;
+  try {
+    const response = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: env.GUARDIAN_TELEGRAM_CHAT_ID,
+        text,
+        disable_web_page_preview: true,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok || response.status >= 300) return false;
+    const result = await response.json();
+    return result?.ok === true;
+  } catch { return false; }
+}
+async function handleHeartbeat(request, env, now) {
+  const authorization = request.headers.get('Authorization') || '';
+  const provided = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  if (!equalSecret(provided, env.GUARDIAN_REMOTE_SECRET)) return json({ error: 'Unauthorized' }, 401);
+  if (!env.DB) return json({ error: 'Storage unavailable' }, 503);
+  const body = await readBody(request);
+  if (!body || Object.keys(body).some(key => !['status', 'issueKey', 'version'].includes(key)) ||
+      typeof body.status !== 'boolean' ||
+      typeof body.issueKey !== 'string' || body.issueKey.length > 300 ||
+      typeof body.version !== 'string' || body.version.length > 40) return json({ error: 'Invalid heartbeat' }, 400);
+
+  const previous = await getValue(env.DB, HEARTBEAT_KEY);
+  const heartbeat = {
+    firstSeenAt: Number(previous?.firstSeenAt) || now,
+    lastSeenAt: now,
+    status: body.status,
+    issueKey: body.issueKey,
+    version: body.version,
+  };
+  await putValue(env.DB, HEARTBEAT_KEY, heartbeat);
+
+  const alert = await getValue(env.DB, ALERT_KEY);
+  let recovered = false;
+  if (alert?.state === 'offline') {
+    const sent = await sendTelegram(env, '🟢 ParIMBANK Guardian: Android снова на связи. Контрольный сигнал восстановлен.');
+    if (sent) {
+      await putValue(env.DB, ALERT_KEY, { state: 'online', changedAt: now });
+      recovered = true;
+    }
+  }
+  return json({ ok: true, receivedAt: new Date(now).toISOString(), recovered });
+}
+async function scheduledCheck(env, now = Date.now()) {
+  if (!env.DB) return { ok: false, reason: 'storage-unavailable' };
+  const heartbeat = await getValue(env.DB, HEARTBEAT_KEY);
+  if (!heartbeat || !Number.isFinite(heartbeat.lastSeenAt)) return { ok: true, armed: false };
+  const ageMs = Math.max(0, now - heartbeat.lastSeenAt);
+  if (ageMs <= OFFLINE_AFTER_MS) return { ok: true, armed: true, online: true };
+
+  const previous = await getValue(env.DB, ALERT_KEY);
+  if (previous?.state === 'offline' || previous?.state === 'pending') return { ok: true, armed: true, online: false, notified: false };
+
+  const pending = { state: 'pending', changedAt: now };
+  await putValue(env.DB, ALERT_KEY, pending);
+  const ageMinutes = Math.floor(ageMs / 60_000);
+  const sent = await sendTelegram(env,
+    '🔴 ParIMBANK Guardian: Android не выходит на связь более 15 минут. Последний контрольный сигнал был ' +
+    ageMinutes + ' мин. назад. Проверьте Termux, Debian и cron.');
+  await putValue(env.DB, ALERT_KEY, { state: sent ? 'offline' : 'online', changedAt: sent ? now : null });
+  return { ok: true, armed: true, online: false, notified: sent };
+}
+
+export function createGuardianWatchdog({ fetchImpl = fetch, now = Date.now } = {}) {
+  async function fetchHandler(request, env) {
+    const url = new URL(request.url);
+    if (url.search || url.hash) return json({ error: 'Not found' }, 404);
+    if (url.pathname === '/health') {
+      if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+      return json({ ok: true, service: 'parimbank-guardian-watchdog' });
+    }
+    if (url.pathname === '/heartbeat') {
+      if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+      return handleHeartbeat(request, { ...env, fetchImpl }, now());
+    }
+    return json({ error: 'Not found' }, 404);
+  }
+  async function scheduledHandler(_controller, env) {
+    return scheduledCheck({ ...env, fetchImpl }, now());
+  }
+  return {
+    async fetch(request, env) {
+      try { return await fetchHandler(request, env); }
+      catch {
+        return json({ error: 'Service temporarily unavailable' }, 503);
+      }
+    },
+    async scheduled(controller, env, context) {
+      context.waitUntil(scheduledHandler(controller, env).catch(() => undefined));
+    },
+  };
+}
+const worker = createGuardianWatchdog();
+export default worker;
