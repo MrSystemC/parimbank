@@ -118,8 +118,7 @@ async function handleHeartbeat(request, env, now, fetchImpl = fetch) {
   const alertRaw = await getRawValue(env.DB, ALERT_KEY);
   const alert = parseValue(alertRaw);
   let recovered = false;
-  const pendingExpired = alert?.state === 'pending' && Number.isFinite(alert.changedAt) && now - alert.changedAt > 2 * 60_000;
-  if (alert?.state === 'offline' || pendingExpired) {
+  if (alert?.state === 'offline') {
     const sent = await sendTelegram(env, '🟢 ParIMBANK Guardian: Android снова на связи. Контрольный сигнал восстановлен.', fetchImpl);
     if (sent) {
       recovered = await compareAndSet(env.DB, ALERT_KEY, alertRaw, { state: 'online', changedAt: now });
