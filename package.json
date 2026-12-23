@@ -26,7 +26,8 @@
     "backup:usb-sync": "bash scripts/backup-usb-sync.sh",
     "backup:schedule": "bash scripts/install-backup-cron.sh",
     "guardian:check": "node scripts/guardian.mjs",
-    "guardian:schedule": "bash scripts/install-guardian-cron.sh"
+    "guardian:schedule": "bash scripts/install-guardian-cron.sh",
+    "guardian:deploy": "bash scripts/deploy-guardian-watchdog.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
