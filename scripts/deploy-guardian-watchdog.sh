@@ -36,8 +36,9 @@ fi
 if [[ -z "${GUARDIAN_TELEGRAM_CHAT_ID:-}" ]]; then
   read -r -p "Введите числовой Telegram ID, уже привязанный на сайте: " GUARDIAN_TELEGRAM_CHAT_ID
 fi
-if [[ ! "$GUARDIAN_TELEGRAM_CHAT_ID" =~ ^[1-9][0-9]{0,15}$ ]]; then
-  echo "Telegram ID должен содержать только цифры." >&2
+if [[ ! "$GUARDIAN_TELEGRAM_CHAT_ID" =~ ^[1-9][0-9]{0,15}$ ]] ||
+   ! node -e "process.exit(BigInt(process.argv[1]) <= 4503599627370495n ? 0 : 1)" "$GUARDIAN_TELEGRAM_CHAT_ID"; then
+  echo "Telegram ID должен быть числовым и находиться в допустимом диапазоне." >&2
   exit 1
 fi
 
