@@ -74,9 +74,13 @@ async function compareAndSet(db, key, expectedRaw, value) {
     .bind(serialized, key, expectedRaw).run();
   return Number(result.meta?.changes) === 1;
 }
+function validChatId(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,15}$/.test(value)) return false;
+  try { return BigInt(value) <= 4503599627370495n; } catch { return false; }
+}
 async function sendTelegram(env, text, fetchImpl = fetch) {
   if (!/^\d{5,20}:[A-Za-z0-9_-]{20,200}$/.test(env.TELEGRAM_BOT_TOKEN || '') ||
-      !/^[1-9]\d{0,15}$/.test(env.GUARDIAN_TELEGRAM_CHAT_ID || '')) return false;
+      !validChatId(env.GUARDIAN_TELEGRAM_CHAT_ID)) return false;
   try {
     const response = await fetchImpl('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
       method: 'POST',
