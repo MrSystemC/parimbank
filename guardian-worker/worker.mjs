@@ -57,11 +57,11 @@ async function putValue(db, key, value) {
   await db.prepare('INSERT INTO app_meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
     .bind(key, JSON.stringify(value)).run();
 }
-async function sendTelegram(env, text) {
+async function sendTelegram(env, text, fetchImpl = fetch) {
   if (!/^\d{5,20}:[A-Za-z0-9_-]{20,200}$/.test(env.TELEGRAM_BOT_TOKEN || '') ||
       !/^[1-9]\d{0,15}$/.test(env.GUARDIAN_TELEGRAM_CHAT_ID || '')) return false;
   try {
-    const response = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+    const response = await fetchImpl('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
       method: 'POST',
       redirect: 'manual',
       headers: { 'Content-Type': 'application/json' },
@@ -77,7 +77,7 @@ async function sendTelegram(env, text) {
     return result?.ok === true;
   } catch { return false; }
 }
-async function handleHeartbeat(request, env, now) {
+async function handleHeartbeat(request, env, now, fetchImpl = fetch) {
   const authorization = request.headers.get('Authorization') || '';
   const provided = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   if (!equalSecret(provided, env.GUARDIAN_REMOTE_SECRET)) return json({ error: 'Unauthorized' }, 401);
@@ -101,7 +101,7 @@ async function handleHeartbeat(request, env, now) {
   const alert = await getValue(env.DB, ALERT_KEY);
   let recovered = false;
   if (alert?.state === 'offline') {
-    const sent = await sendTelegram(env, '🟢 ParIMBANK Guardian: Android снова на связи. Контрольный сигнал восстановлен.');
+    const sent = await sendTelegram(env, '🟢 ParIMBANK Guardian: Android снова на связи. Контрольный сигнал восстановлен.', fetchImpl);
     if (sent) {
       await putValue(env.DB, ALERT_KEY, { state: 'online', changedAt: now });
       recovered = true;
@@ -109,7 +109,7 @@ async function handleHeartbeat(request, env, now) {
   }
   return json({ ok: true, receivedAt: new Date(now).toISOString(), recovered });
 }
-async function scheduledCheck(env, now = Date.now()) {
+async function scheduledCheck(env, now = Date.now(), fetchImpl = fetch) {
   if (!env.DB) return { ok: false, reason: 'storage-unavailable' };
   const heartbeat = await getValue(env.DB, HEARTBEAT_KEY);
   if (!heartbeat || !Number.isFinite(heartbeat.lastSeenAt)) return { ok: true, armed: false };
@@ -139,12 +139,12 @@ export function createGuardianWatchdog({ fetchImpl = fetch, now = Date.now } = {
     }
     if (url.pathname === '/heartbeat') {
       if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-      return handleHeartbeat(request, { ...env, fetchImpl }, now());
+      return handleHeartbeat(request, env, now(), fetchImpl);
     }
     return json({ error: 'Not found' }, 404);
   }
   async function scheduledHandler(_controller, env) {
-    return scheduledCheck({ ...env, fetchImpl }, now());
+    return scheduledCheck(env, now(), fetchImpl);
   }
   return {
     async fetch(request, env) {
