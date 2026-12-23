@@ -42,5 +42,7 @@ jobs:
         run: bash -n scripts/install-guardian-cron.sh
       - name: Run local Guardian regression tests
         run: node tests/test-guardian.mjs
+      - name: Validate watchdog Wrangler config
+        run: node -e "JSON.parse(require('node:fs').readFileSync('guardian-worker/wrangler.jsonc','utf8'))"
       - name: Run Cloudflare watchdog regression tests
         run: node guardian-worker/test-worker.mjs
