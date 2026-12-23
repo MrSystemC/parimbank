@@ -52,5 +52,5 @@ echo "- Проверка USB-копии, если носитель настро�
 echo "- Контроль ежедневного backup cron."
 echo "Лог: $BACKUP_DIR/guardian.log"
 echo
-echo "Укажите GUARDIAN_TELEGRAM_CHAT_ID в telegram-webhook.env, затем выполните тест уведомления."
+echo "Проверить доставку уведомлений: node --env-file=\"$BACKUP_CONFIG\" --env-file=\"$TELEGRAM_CONFIG\" scripts/guardian.mjs --test-alert"
 echo "Проверить расписание: crontab -l"
