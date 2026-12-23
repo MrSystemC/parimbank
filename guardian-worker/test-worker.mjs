@@ -13,7 +13,7 @@ class Statement {
 const DB = { prepare: sql => new Statement(sql) };
 const secret = 'remote-watchdog-secret-long-enough-for-test';
 const token = '123456:FAKE_GUARDIAN_TOKEN_01234567890123456789';
-const chatId = '8701385555';
+const chatId = '123456789';
 const env = {
   DB,
   GUARDIAN_REMOTE_SECRET: secret,
