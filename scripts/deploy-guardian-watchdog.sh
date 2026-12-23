@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+case " ${NODE_OPTIONS:-} " in *" --dns-result-order=ipv4first "*) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first" ;; esac
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKUP_CONFIG="${HOME}/.config/parimbank/backup.env"
@@ -75,7 +76,7 @@ echo "2/5 Публикация удалённого watchdog с расписан
 npx wrangler deploy --config "$WORKER_CONFIG"
 
 echo "3/5 Проверка доступности удалённого Worker..."
-curl -fsS "$WORKER_URL/health"
+curl -4 -fsS "$WORKER_URL/health"
 echo
 
 echo "4/5 Установка локального Guardian в cron..."
