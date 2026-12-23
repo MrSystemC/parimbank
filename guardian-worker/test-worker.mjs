@@ -65,8 +65,8 @@ try {
   console.log('PASS remote watchdog authenticates heartbeat and stores only validated status');
 
   clock += 16 * 60_000;
-  await schedule();
-  assert.equal(messages.length, 1);
+  await Promise.all([schedule(), schedule()]);
+  assert.equal(messages.length, 1, 'Concurrent stale cron runs must claim and send only one outage alert');
   assert.match(messages[0].text, /Android не выходит на связь/);
   assert.equal(JSON.parse(database.prepare('SELECT value FROM app_meta WHERE key=?').get('guardian_remote_alert_state').value).state, 'offline');
 
