@@ -28,6 +28,8 @@ const env = {
   TELEGRAM_BRIDGE_SECRET: 'fake-guardian-bridge-secret-which-is-long-enough',
   SITE_URL: 'https://parimbank.mr-systemc.workers.dev',
   GUARDIAN_TELEGRAM_CHAT_ID: '123456789',
+  GUARDIAN_REMOTE_URL: 'https://watchdog.example.workers.dev/heartbeat',
+  GUARDIAN_REMOTE_SECRET: 'fake-remote-watchdog-secret-long-enough-for-test',
   GUARDIAN_STATE_FILE: stateFile,
   GUARDIAN_CHECK_CRON: 'false',
   PARIMBANK_BACKUP_DIR: backupDir,
@@ -52,6 +54,7 @@ const fetchImpl = async (input, init = {}) => {
     if (method === 'sendMessage') { sentMessages++; return Response.json({ ok: true, result: { message_id: sentMessages } }); }
   }
   if (url.pathname === '/health') return Response.json({ ok: true, enabled: workerEnabled });
+  if (url.pathname === '/heartbeat') return Response.json({ ok: true, receivedAt: new Date(now).toISOString() });
   if (url.pathname === '/api/telegram/bridge') return Response.json({ linked });
   throw new Error('Unexpected outbound request');
 };
@@ -66,7 +69,9 @@ try {
   assert(result.checks.some(item => item.id === 'backup_integrity' && item.ok));
   assert(result.checks.some(item => item.id === 'backup_freshness' && item.ok));
   assert(result.checks.some(item => item.id === 'telegram_site_link' && item.ok));
-  console.log('PASS Guardian validates Telegram API, Worker health, bridge link and encrypted D1 backup');
+  assert(result.checks.some(item => item.id === 'remote_heartbeat' && item.ok));
+  assert(calls.some(call => call.url === env.GUARDIAN_REMOTE_URL && call.body.version === '1'));
+  console.log('PASS Guardian validates Telegram API, Worker health, bridge link, encrypted D1 backup and remote heartbeat');
 
   workerEnabled = false;
   result = await runGuardian({ env, fetchImpl, now: now + 1000, logger });
@@ -90,6 +95,7 @@ try {
   assert.equal(sentMessages, 3);
   assert(!logOutput.join(' ').includes(env.TELEGRAM_BOT_TOKEN));
   assert(!logOutput.join(' ').includes(env.TELEGRAM_BRIDGE_SECRET));
+  assert(!logOutput.join(' ').includes(env.GUARDIAN_REMOTE_SECRET));
   console.log('PASS Guardian sends transition/recovery alerts once, supports a test alert and does not leak secrets');
 } finally {
   await rm(temp, { recursive: true, force: true });
