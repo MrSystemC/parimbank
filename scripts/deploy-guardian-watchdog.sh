@@ -80,10 +80,13 @@ echo "3/5 Проверка доступности удалённого Worker...
 curl -4 -fsS "$WORKER_URL/health"
 echo
 
-echo "4/5 Установка локального Guardian в cron..."
+echo "4/6 Проверка и установка расписания ежедневных резервных копий..."
+bash scripts/install-backup-cron.sh
+
+echo "5/6 Установка локального Guardian в cron..."
 bash scripts/install-guardian-cron.sh
 
-echo "5/5 Тест Telegram-уведомления и полного набора локальных проверок..."
+echo "6/6 Тест Telegram-уведомления и полного набора локальных проверок..."
 node --env-file="$BACKUP_CONFIG" --env-file="$TELEGRAM_CONFIG" scripts/guardian.mjs --test-alert
 
 echo
