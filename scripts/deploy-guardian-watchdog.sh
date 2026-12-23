@@ -70,13 +70,13 @@ printf '{"GUARDIAN_REMOTE_SECRET":"%s","TELEGRAM_BOT_TOKEN":"%s","GUARDIAN_TELEG
 chmod 600 "$secret_file"
 
 cd "$ROOT"
-echo "1/5 Обновление защищённых секретов Cloudflare..."
+echo "1/6 Обновление защищённых секретов Cloudflare..."
 npx wrangler secret bulk "$secret_file" --config "$WORKER_CONFIG"
 
-echo "2/5 Публикация удалённого watchdog с расписанием каждые 5 минут..."
+echo "2/6 Публикация удалённого watchdog с расписанием каждые 5 минут..."
 npx wrangler deploy --config "$WORKER_CONFIG"
 
-echo "3/5 Проверка доступности удалённого Worker..."
+echo "3/6 Проверка доступности удалённого Worker..."
 curl -4 -fsS "$WORKER_URL/health"
 echo
 
