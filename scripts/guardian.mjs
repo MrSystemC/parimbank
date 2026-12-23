@@ -263,6 +263,47 @@ async function runChecks({ env, fetchImpl, now, previous }) {
   checkCron(checks, env);
   return { checks, chatId, token, ...backupCache };
 }
+async function sendRemoteHeartbeat({ env, fetchImpl, now, checks }) {
+  const endpoint = env.GUARDIAN_REMOTE_URL?.trim();
+  const secret = env.GUARDIAN_REMOTE_SECRET?.trim();
+  if (!endpoint && !secret) {
+    check(checks, 'remote_heartbeat', true, 'Удалённый watchdog ещё не настроен.', 'info');
+    return;
+  }
+  if (!endpoint || !secret || secret.length < 32 || secret.length > 256 || /[\r\n]/.test(secret)) {
+    check(checks, 'remote_heartbeat', false, 'Удалённый watchdog настроен не полностью.', 'warning');
+    return;
+  }
+  let url;
+  try {
+    url = new URL(endpoint);
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/heartbeat' || url.search || url.hash) {
+      throw new Error('Invalid endpoint');
+    }
+  } catch {
+    check(checks, 'remote_heartbeat', false, 'Некорректный адрес удалённого watchdog.', 'warning');
+    return;
+  }
+  const status = checks.every(item => item.ok || item.severity === 'info');
+  const issueKey = checks.filter(item => !item.ok && item.severity !== 'info').map(item => item.id).sort().join('|');
+  try {
+    const response = await fetchImpl(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + secret,
+      },
+      body: JSON.stringify({ status, issueKey, version: '1' }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || response.status >= 300 || body?.ok !== true) throw new Error('Heartbeat rejected');
+    check(checks, 'remote_heartbeat', true, 'Удалённый Cloudflare watchdog получил контрольный сигнал.');
+  } catch {
+    check(checks, 'remote_heartbeat', false, 'Не удалось доставить контрольный сигнал в Cloudflare watchdog.', 'warning');
+  }
+}
 function issueKey(checks) {
   return checks.filter(item => !item.ok && item.severity !== 'info').map(item => item.id).sort().join('|');
 }
@@ -286,6 +327,7 @@ export async function runGuardian({
   const stateFile = env.GUARDIAN_STATE_FILE || path.join(homedir(), '.config/parimbank/guardian-state.json');
   const previous = await readState(stateFile);
   const { checks, backupVerification, usbVerification } = await runChecks({ env, fetchImpl, now, previous });
+  await sendRemoteHeartbeat({ env, fetchImpl, now, checks });
   const failures = checks.filter(item => !item.ok && item.severity !== 'info');
   const key = issueKey(checks);
   const previousAlertedKey = previous.lastAlertedIssueKey || '';
