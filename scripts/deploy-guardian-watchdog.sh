@@ -6,6 +6,7 @@ case " ${NODE_OPTIONS:-} " in *" --dns-result-order=ipv4first "*) ;; *) export N
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKUP_CONFIG="${HOME}/.config/parimbank/backup.env"
 TELEGRAM_CONFIG="${HOME}/.config/parimbank/telegram-webhook.env"
+DEPLOY_CONFIG="${HOME}/.config/parimbank/guardian-deploy.env"
 WORKER_CONFIG="$ROOT/guardian-worker/wrangler.jsonc"
 WORKER_URL="https://parimbank-guardian-watchdog.mr-systemc.workers.dev"
 WORKER_HEARTBEAT_URL="$WORKER_URL/heartbeat"
@@ -28,8 +29,33 @@ if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || ! "$TELEGRAM_BOT_TOKEN" =~ ^[0-9]{5,20}:[A
   echo "В telegram-webhook.env отсутствует корректный TELEGRAM_BOT_TOKEN." >&2
   exit 1
 fi
-if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+BACKUP_CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-}"
+if [[ -z "$BACKUP_CLOUDFLARE_API_TOKEN" ]]; then
   echo "В backup.env отсутствует CLOUDFLARE_API_TOKEN." >&2
+  exit 1
+fi
+
+# Keep the existing backup/R2 token untouched. Guardian deployment uses a dedicated,
+# narrowly scoped Cloudflare token stored in a separate root-only file.
+if [[ -f "$DEPLOY_CONFIG" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$DEPLOY_CONFIG"
+  set +a
+fi
+if [[ -z "${GUARDIAN_CLOUDFLARE_API_TOKEN:-}" ]]; then
+  read -r -s -p "Введите отдельный Cloudflare token для Guardian (Workers Scripts Edit, D1 Read): " GUARDIAN_CLOUDFLARE_API_TOKEN
+  echo
+  if [[ -z "$GUARDIAN_CLOUDFLARE_API_TOKEN" ]]; then
+    echo "Токен Guardian не задан." >&2
+    exit 1
+  fi
+  install -d -m 700 "$(dirname "$DEPLOY_CONFIG")"
+  printf 'GUARDIAN_CLOUDFLARE_API_TOKEN=%q\n' "$GUARDIAN_CLOUDFLARE_API_TOKEN" > "$DEPLOY_CONFIG"
+  chmod 600 "$DEPLOY_CONFIG"
+fi
+if [[ "${#GUARDIAN_CLOUDFLARE_API_TOKEN}" -lt 20 ]]; then
+  echo "Токен Guardian имеет подозрительно короткий формат." >&2
   exit 1
 fi
 
@@ -70,6 +96,7 @@ printf '{"GUARDIAN_REMOTE_SECRET":"%s","TELEGRAM_BOT_TOKEN":"%s","GUARDIAN_TELEG
 chmod 600 "$secret_file"
 
 cd "$ROOT"
+export CLOUDFLARE_API_TOKEN="$GUARDIAN_CLOUDFLARE_API_TOKEN"
 echo "1/6 Обновление защищённых секретов Cloudflare..."
 npx wrangler secret bulk "$secret_file" --config "$WORKER_CONFIG"
 
@@ -79,6 +106,10 @@ npx wrangler deploy --config "$WORKER_CONFIG"
 echo "3/6 Проверка доступности удалённого Worker..."
 curl -4 -fsS "$WORKER_URL/health"
 echo
+
+# Restore the original backup token for all existing backup and local Guardian jobs.
+export CLOUDFLARE_API_TOKEN="$BACKUP_CLOUDFLARE_API_TOKEN"
+unset GUARDIAN_CLOUDFLARE_API_TOKEN
 
 echo "4/6 Проверка и установка расписания ежедневных резервных копий..."
 bash scripts/install-backup-cron.sh
