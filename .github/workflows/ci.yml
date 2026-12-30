@@ -9,7 +9,6 @@ permissions:
 
 jobs:
   check:
-    # Use the public GitHub-hosted ARM64 VM pool as an alternate runner class.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -36,7 +35,6 @@ jobs:
           if-no-files-found: ignore
 
   check-telegram-miniapp:
-    # The lockfile contains Cloudflare's Linux ARM64 workerd runtime package.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     defaults:
